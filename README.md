@@ -1,0 +1,43 @@
+# MTL Invoice
+
+**MTL Invoice 1.5** là ứng dụng Windows x64 thu thập hóa đơn điện tử đầu vào từ các Hộp thư đến đã đồng bộ trong Thunderbird. Ứng dụng lưu nguyên bản XML theo năm và tháng, tạo một tệp Excel cho mỗi hộp thư nhận và duy trì bảng tổng hợp chung.
+
+[Hướng dẫn vận hành](docs/VAN-HANH.md) · [Cách đọc bảng Excel](docs/EXCEL.md) · [Biên dịch và kiểm thử](docs/PHAT-TRIEN.md)
+
+![Màn hình chính với các chỉ số, danh sách hóa đơn và chọn Email nguồn](docs/images/tong-quan.png)
+
+*Ảnh minh họa dùng dữ liệu giả lập. Tất cả địa chỉ trong ví dụ thuộc miền example.org.*
+
+## Bắt đầu
+
+1. **Chuẩn bị Thunderbird.** Đồng bộ nội dung thư và tệp đính kèm xuống máy. Phiên bản này đọc tệp `INBOX` dạng mbox của tài khoản IMAP hoặc POP3.
+2. **Chuẩn bị chương trình.** Nếu đã có bản đóng gói, giải nén toàn bộ và giữ thư mục `.playwright` cạnh `MTLInvoice.exe`. Nếu tải mã nguồn GitHub, hãy [biên dịch bản Windows](docs/PHAT-TRIEN.md) bằng .NET SDK 10.
+3. **Mở `MTLInvoice.exe`.** Với cấu hình mặc định, ứng dụng quét ngay tất cả hộp thư tìm thấy từ ngày 01/01/2026. Xem [cách cấu hình trước lần quét đầu](docs/VAN-HANH.md#truoc-khi-quet) nếu cần giới hạn tài khoản hoặc tắt truy cập trang tra cứu.
+4. **Xem kết quả.** Tại **Email nguồn**, chọn hộp thư nhận rồi bấm **Mở Excel riêng**. Chọn **Tất cả hộp thư** để mở **Excel tổng hợp**. Mục **Cần kiểm tra** liệt kê những thư cần xem lại trong Thunderbird.
+
+## Kết quả sau một lượt quét
+
+| Bạn muốn | Thao tác | Kết quả |
+|---|---|---|
+| Lấy tệp XML gốc | Chọn hóa đơn và bấm **Xem vị trí tệp** | Explorer chọn đúng XML trong thư mục năm và tháng |
+| Xem tệp của một hộp thư | Chọn `ketoan@example.org` tại **Email nguồn** | `Hóa đơn - ketoan@example.org.xlsx` |
+| Xem toàn bộ kho | Chọn **Tất cả hộp thư** | `Hóa đơn.xlsx` |
+| Lập báo cáo theo kỳ hoặc nhà cung cấp | Áp dụng **Bộ lọc** rồi bấm **Xuất Excel theo lọc** | Bản sao độc lập, tên do người dùng chọn |
+
+Mỗi tệp Excel có hai sheet **Hóa đơn** và **Hàng hóa**, sắp theo ngày lập trong XML từ cũ đến mới. Một XML giống hệt nhau được tính một lần trong bảng tổng hợp, ngay cả khi hai hộp thư cùng nhận. Tệp của từng hộp thư vẫn thể hiện hóa đơn đó.
+
+## Phạm vi hoạt động
+
+- Chương trình đọc thư cục bộ, không cần mật khẩu email. Thunderbird chịu trách nhiệm nhận và đồng bộ thư mới. Đóng MTL Invoice sẽ dừng lịch quét.
+- Khi bật **Tự quét mỗi 5 phút**, lượt tiếp theo bắt đầu khoảng 5 phút sau khi lượt trước kết thúc.
+- Tệp XML và ZIP đính kèm được ưu tiên. Khi bật **Tải qua liên kết**, ứng dụng có thể dùng Microsoft Edge để tra cứu qua MISA meInvoice, Bkav eHoadon, Mắt Bão, EasyInvoice, eHoaDonDienTu và VNPT.
+- **Lưu ý trước khi chạy.** Tùy chọn tải qua liên kết bật mặc định. Trang tra cứu tương ứng có thể nhận mã hóa đơn, địa chỉ email và các tham số có trong liên kết. Dữ liệu thực tế nằm trong thư mục lưu đã chọn trên máy.
+- Ứng dụng kiểm tra cấu trúc XML. Việc xác minh chữ ký số và tình trạng hóa đơn tại cơ quan thuế nằm ngoài phạm vi của công cụ.
+
+## Tài liệu
+
+| Tài liệu | Nội dung |
+|---|---|
+| [Vận hành và xử lý sự cố](docs/VAN-HANH.md) | Thiết lập, chọn hộp thư, lịch quét, lọc, đối chiếu, sao lưu và phục hồi |
+| [Dữ liệu Excel](docs/EXCEL.md) | Ánh xạ từng cột từ XML, cách tính tổng, hóa đơn trùng và hóa đơn đến muộn |
+| [Phát triển](docs/PHAT-TRIEN.md) | Biên dịch, kiểm thử ngoại tuyến, đóng gói, cấu trúc mã và các lệnh chẩn đoán |

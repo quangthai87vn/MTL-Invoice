@@ -1,0 +1,42 @@
+# Build output and local development tools
+**/bin/
+**/obj/
+**/.playwright/
+.work/
+.vs/
+.idea/
+MTL Invoice/
+artifacts/
+publish/
+*.user
+*.suo
+*.exe
+*.dll
+*.pdb
+*.zip
+*.log
+*.tmp
+*.part
+
+# Local configuration, mail stores, invoice archives and exports
+Hoa don XML/
+Sao lưu Excel/
+.mtl-*.json
+settings.json
+.env
+.env.*
+INBOX
+Inbox
+*.msf
+*.mbox
+*.eml
+*.xml
+*.sqlite*
+*.pdf
+*.csv
+*.xls*
+!app/InvoiceTemplate.xlsx
+~$*
+*.pem
+*.pfx
+*.key

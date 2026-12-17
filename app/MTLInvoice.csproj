@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <PlaywrightPlatform>win</PlaywrightPlatform>
+    <AssemblyName>MTLInvoice</AssemblyName>
+    <ApplicationIcon>MTL.ico</ApplicationIcon>
+    <Product>MTL Invoice</Product>
+    <Version>1.5.0</Version>
+    <Description>Tải hóa đơn XML từ Thunderbird</Description>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="InvoiceTemplate.xlsx" LogicalName="MTL.InvoiceTemplate.xlsx" />
+    <InternalsVisibleTo Include="Checks" />
+    <PackageReference Include="MimeKitLite" Version="4.18.1" />
+    <PackageReference Include="HtmlAgilityPack" Version="1.13.1" />
+    <PackageReference Include="Microsoft.Playwright" Version="1.66.0" />
+  </ItemGroup>
+  <!-- Playwright starts node.exe as a separate process next to its JavaScript files. -->
+  <Target Name="KeepBrowserDriverOnDisk" AfterTargets="CopyPlaywrightFilesToOutput">
+    <ItemGroup>
+      <Content Update="@(_PlaywrightCopyItems)" ExcludeFromSingleFile="true" />
+      <Content Update="@(Content)" Condition="'%(Content.Link)' == 'playwright.ps1'" CopyToPublishDirectory="Never" />
+    </ItemGroup>
+  </Target>
+</Project>

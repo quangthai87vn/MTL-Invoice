@@ -1,0 +1,80 @@
+<Window x:Class="MTLInvoice.FilterWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Title="MTL Invoice  ·  Lọc hóa đơn" Width="654" Height="656" MinHeight="460" MinWidth="530"
+    WindowStartupLocation="CenterOwner" ShowInTaskbar="False" FontFamily="Segoe UI" FontSize="14"
+    Background="White" Language="vi-VN" UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
+    <Window.Resources><ResourceDictionary Source="Styles.xaml"/></Window.Resources>
+    <DockPanel Background="White" TextElement.Foreground="{StaticResource Ink}">
+        <StackPanel DockPanel.Dock="Top" Margin="24,17,24,16">
+            <TextBlock Text="Bộ lọc hóa đơn" FontSize="22" FontWeight="SemiBold"/>
+            <TextBlock Foreground="{StaticResource Muted}" Margin="0,4,0,0" TextWrapping="Wrap"
+                Text="Lọc theo ngày lập trong XML. Bỏ trống điều kiện không cần dùng."/>
+        </StackPanel>
+        <Border DockPanel.Dock="Bottom" Background="#F4F7FB" Padding="24,14">
+            <DockPanel>
+                <Button Click="Clear" DockPanel.Dock="Left" Content="Xóa bộ lọc"/>
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                    <Button IsCancel="True" Content="Hủy" Margin="0,0,10,0"/>
+                    <Button IsDefault="True" Click="Apply" Foreground="White" Background="{StaticResource Blue}" BorderBrush="{StaticResource Blue}" Content="Áp dụng" MinWidth="106"/>
+                </StackPanel>
+            </DockPanel>
+        </Border>
+        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="24,0,24,6">
+          <StackPanel>
+            <UniformGrid Columns="2">
+                <StackPanel Margin="0,0,10,10">
+                    <TextBlock Text="Ngày lập từ" Style="{StaticResource Caption}" Margin="0,0,0,4"/>
+                    <DatePicker Name="StartDay" AutomationProperties.Name="Ngày lập từ" Height="32" VerticalContentAlignment="Center" SelectedDateFormat="Short" DateValidationError="DateError" />
+                </StackPanel>
+                <StackPanel Margin="10,0,0,10">
+                    <TextBlock Text="Đến hết ngày" Style="{StaticResource Caption}" Margin="0,0,0,4"/>
+                    <DatePicker Name="EndDay" AutomationProperties.Name="Đến hết ngày" Height="32" VerticalContentAlignment="Center" SelectedDateFormat="Short" DateValidationError="DateError" />
+                </StackPanel>
+                <StackPanel Margin="0,0,10,10">
+                    <TextBlock Text="Hộp thư nhận" Style="{StaticResource Caption}" Margin="0,0,0,4"/>
+                    <ComboBox Name="AccountChoice" AutomationProperties.Name="Hộp thư nhận" Height="32" VerticalContentAlignment="Center" MinWidth="120" />
+                </StackPanel>
+                <StackPanel Margin="10,0,0,10">
+                    <TextBlock Text="Nguồn XML" Style="{StaticResource Caption}" Margin="0,0,0,4"/>
+                    <ComboBox Name="Origin" AutomationProperties.Name="Nguồn XML" Height="32" VerticalContentAlignment="Center" MinWidth="120" />
+                </StackPanel>
+                <StackPanel Margin="0,0,10,10">
+                    <TextBlock Text="Số hóa đơn" Style="{StaticResource Caption}" Margin="0,0,0,4"/>
+                    <TextBox Name="InvoiceNumber" AutomationProperties.Name="Số hóa đơn" Height="32" VerticalContentAlignment="Center" Padding="7,0" BorderBrush="#BCD0E3" MaxLength="240" />
+                </StackPanel>
+                <StackPanel Margin="10,0,0,10">
+                    <TextBlock Text="Ký hiệu" Style="{StaticResource Caption}" Margin="0,0,0,4"/>
+                    <TextBox Name="Series" AutomationProperties.Name="Ký hiệu" Height="32" VerticalContentAlignment="Center" Padding="7,0" BorderBrush="#BCD0E3" MaxLength="240" />
+                </StackPanel>
+                <StackPanel Margin="0,0,10,10">
+                    <TextBlock Text="Người bán hoặc MST" Style="{StaticResource Caption}" Margin="0,0,0,4"/>
+                    <TextBox Name="Seller" AutomationProperties.Name="Người bán hoặc MST" Height="32" VerticalContentAlignment="Center" Padding="7,0" BorderBrush="#BCD0E3" MaxLength="240" />
+                </StackPanel>
+                <StackPanel Margin="10,0,0,10">
+                    <TextBlock Text="Người mua hoặc MST" Style="{StaticResource Caption}" Margin="0,0,0,4"/>
+                    <TextBox Name="Buyer" AutomationProperties.Name="Người mua hoặc MST" Height="32" VerticalContentAlignment="Center" Padding="7,0" BorderBrush="#BCD0E3" MaxLength="240" />
+                </StackPanel>
+                <StackPanel Margin="0,0,10,10">
+                    <TextBlock Text="Tổng thanh toán từ (đ)" Style="{StaticResource Caption}" Margin="0,0,0,4"/>
+                    <TextBox Name="Minimum" AutomationProperties.Name="Tổng thanh toán từ (đ)" Height="32" VerticalContentAlignment="Center" Padding="7,0" BorderBrush="#BCD0E3" MaxLength="240" />
+                </StackPanel>
+                <StackPanel Margin="10,0,0,10">
+                    <TextBlock Text="Đến (đ)" Style="{StaticResource Caption}" Margin="0,0,0,4"/>
+                    <TextBox Name="Maximum" AutomationProperties.Name="Đến (đ)" Height="32" VerticalContentAlignment="Center" Padding="7,0" BorderBrush="#BCD0E3" MaxLength="240" />
+                </StackPanel>
+                <StackPanel Margin="0,0,10,10">
+                    <TextBlock Text="Tên hoặc mã hàng hóa, dịch vụ" Style="{StaticResource Caption}" Margin="0,0,0,4"/>
+                    <TextBox Name="Product" AutomationProperties.Name="Tên hoặc mã hàng hóa, dịch vụ" Height="32" VerticalContentAlignment="Center" Padding="7,0" BorderBrush="#BCD0E3" MaxLength="240" />
+                </StackPanel>
+                <StackPanel Margin="10,0,0,10">
+                    <TextBlock Text="Thuế suất của dòng hàng" Style="{StaticResource Caption}" Margin="0,0,0,4"/>
+                    <ComboBox Name="Tax" AutomationProperties.Name="Thuế suất của dòng hàng" Height="32" VerticalContentAlignment="Center" MinWidth="120" />
+                </StackPanel>
+            </UniformGrid>
+            <CheckBox Name="NoBuyerTax" Style="{x:Null}" Foreground="{StaticResource Ink}" VerticalContentAlignment="Center" Padding="6,0" Margin="0,4,0,2" Content="Chỉ hiện hóa đơn thiếu mã số thuế người mua"/>
+            <TextBlock Name="Warning" TextWrapping="Wrap" Margin="0,7,0,0" Foreground="#AA3D15" AutomationProperties.LiveSetting="Polite"/>
+          </StackPanel>
+        </ScrollViewer>
+    </DockPanel>
+</Window>

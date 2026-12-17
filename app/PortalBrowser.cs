@@ -1,0 +1,136 @@
+using Microsoft.Playwright;
+using System.Text.RegularExpressions;
+
+namespace MTLInvoice;
+
+public sealed class PortalBrowser : IAsyncDisposable
+{
+    IPlaywright? _driver;
+    IBrowser? _browser;
+    public string Step { get; private set; } = "";
+    public async Task CheckEdgeAsync(CancellationToken token)
+    {
+        Step = "Mở Microsoft Edge";
+        Environment.SetEnvironmentVariable("PLAYWRIGHT_DRIVER_SEARCH_PATH", AppContext.BaseDirectory);
+        _driver ??= await Playwright.CreateAsync().WaitAsync(TimeSpan.FromSeconds(20), token);
+        if (_browser?.IsConnected != true)
+            _browser = await _driver.Chromium.LaunchAsync(new()
+            {
+                Channel = "msedge", Headless = true, ChromiumSandbox = true, Timeout = 20000
+            }).WaitAsync(token);
+    }
+
+    public async Task<byte[]> GetAsync(Portal portal, CancellationToken token)
+    {
+        if (Portal.Identify(portal.Url.AbsoluteUri) is not { } approved || approved.Name != portal.Name)
+            throw new InvalidOperationException("Đường dẫn không được hỗ trợ.");
+        await CheckEdgeAsync(token);
+        var context = await _browser!.NewContextAsync(new()
+        {
+            AcceptDownloads = true, ServiceWorkers = ServiceWorkerPolicy.Block,
+            Locale = "vi-VN", ViewportSize = new() { Width = 1560, Height = 960 }
+        }).WaitAsync(token);
+        try
+        {
+            return await Download(context, approved).WaitAsync(TimeSpan.FromSeconds(60), token);
+        }
+        finally
+        {
+            try { await context.CloseAsync().WaitAsync(TimeSpan.FromSeconds(5)); }
+            catch (Exception ex) when (ex is PlaywrightException or TimeoutException) { }
+        }
+    }
+
+    async Task<byte[]> Download(IBrowserContext context, Portal site)
+    {
+        await context.RouteAsync("**/*", async route =>
+        {
+            var ok = Uri.TryCreate(route.Request.Url, UriKind.Absolute, out var url) && site.Allows(url);
+            if (ok) await route.ContinueAsync();
+            else await route.AbortAsync();
+        });
+        var result = new TaskCompletionSource<IDownload>(TaskCreationOptions.RunContinuationsAsynchronously);
+        context.Page += (_, p) => p.Download += (_, file) => result.TrySetResult(file);
+        var page = await context.NewPageAsync();
+        page.SetDefaultTimeout(14000);
+        Step = $"Truy cập {site.Name}";
+        try
+        {
+            var response = await page.GotoAsync(site.Url.AbsoluteUri, new() { WaitUntil = WaitUntilState.DOMContentLoaded, Timeout = 25000 });
+            if (response?.Ok != true || !site.Allows(new Uri(page.Url))) throw new InvalidDataException();
+            Step = $"Chọn XML trên {site.Name}";
+            switch (site.Name)
+            {
+                case "VNPT":
+                    // Some browsers render XML in a tab instead of starting a download.
+                    if (response.Headers.GetValueOrDefault("content-type")?.Contains("xml", StringComparison.OrdinalIgnoreCase) == true)
+                        return await response.BodyAsync();
+                    break;
+                case "MISA":
+                    await SelectMisa(page);
+                    break;
+                case "Bkav":
+                    await SelectBkav(page, site);
+                    break;
+                case "eHoaDonDienTu":
+                    await page.Locator("a#linkxml:visible").First.ClickAsync();
+                    break;
+                case "EasyInvoice":
+                    await page.Locator("button:visible").Filter(new() { HasTextRegex = new Regex(@"Tải\s+(?:tệp\s+)?XML\b", RegexOptions.IgnoreCase) }).First.ClickAsync();
+                    break;
+                case "Mắt Bão":
+                    await page.Locator("button[id^='btn_xml_']:visible").First.ClickAsync();
+                    break;
+                default: throw new InvalidDataException();
+            }
+        }
+        // Chromium aborts the document navigation when VNPT replies with an attachment.
+        catch (PlaywrightException e) when (site.Name == "VNPT" && (e.Message.Contains("net::ERR_ABORTED") || e.Message.Contains("Download is starting"))) { }
+        Step = $"Nhận XML từ {site.Name}";
+        var download = await result.Task.WaitAsync(TimeSpan.FromSeconds(18));
+        var path = await download.PathAsync();
+        if (path == null || new FileInfo(path).Length > Invoice.PackageLimit) throw new InvalidDataException();
+        return await File.ReadAllBytesAsync(path);
+    }
+
+    static async Task SelectBkav(IPage page, Portal site)
+    {
+        // The dialog has a separate frame. Do not click the XML upload input on the host page.
+        for (var attempt = 0; attempt < 40; attempt++)
+        {
+            foreach (var frame in page.Frames)
+            {
+                if (!Uri.TryCreate(frame.Url, UriKind.Absolute, out var url) || !site.Allows(url)) continue;
+                var menu = frame.Locator("#divDownloads #btnDownload:visible");
+                if (await menu.CountAsync() == 0) continue;
+                await menu.First.ClickAsync();
+                await frame.Locator("a#LinkDownXML:visible").First.ClickAsync();
+                return;
+            }
+            await Task.Delay(350);
+        }
+        throw new TimeoutException();
+    }
+
+    async Task SelectMisa(IPage page)
+    {
+        Step = "Tìm nút Tải hóa đơn";
+        var menu = page.GetByText(new Regex(@"^Tải (?:hóa|hoá) đơn$", RegexOptions.IgnoreCase))
+            .Filter(new() { Visible = true }).First;
+        await menu.HoverAsync();
+        Step = "Chọn định dạng XML";
+        var xml = page.GetByText(new Regex(@"^Tải (?:hóa|hoá) đơn (?:dạng |định dạng )?XML$", RegexOptions.IgnoreCase))
+            .Filter(new() { Visible = true }).First;
+        try { await xml.WaitForAsync(new() { Timeout = 1800 }); }
+        catch (TimeoutException) { await menu.ClickAsync(); }
+        await xml.WaitForAsync(new() { Timeout = 6000 });
+        await xml.ClickAsync();
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        try { if (_browser != null) await _browser.CloseAsync().WaitAsync(TimeSpan.FromSeconds(6)); }
+        catch (Exception ex) when (ex is PlaywrightException or TimeoutException) { }
+        finally { _driver?.Dispose(); }
+    }
+}

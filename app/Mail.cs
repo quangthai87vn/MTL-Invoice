@@ -1,0 +1,194 @@
+global using System.IO;
+using System.Globalization;
+using System.Net;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using HtmlAgilityPack;
+using MimeKit;
+
+namespace MTLInvoice;
+
+public record Inbox(string Account, string Path)
+{
+    public override string ToString() => Account;
+    public static List<Inbox> Find(string? root = null)
+    {
+        root ??= System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Thunderbird");
+        var profiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var ini = System.IO.Path.Combine(root, "profiles.ini");
+        if (File.Exists(ini))
+            foreach (var line in File.ReadLines(ini).Where(s => s.StartsWith("Path=")))
+                profiles.Add(System.IO.Path.GetFullPath(line[5..].Trim(), root));
+        var folder = System.IO.Path.Combine(root, "Profiles");
+        if (Directory.Exists(folder)) profiles.UnionWith(Directory.GetDirectories(folder));
+        var result = new List<Inbox>();
+        foreach (var profile in profiles)
+        {
+            var file = System.IO.Path.Combine(profile, "prefs.js");
+            if (!File.Exists(file)) continue;
+            var settings = new Dictionary<string, Dictionary<string, string>>();
+            foreach (var line in File.ReadLines(file))
+            {
+                var m = Regex.Match(line, """^user_pref\("mail\.server\.(server\d+)\.(userName|type|directory-rel|directory)", (".*")\);""");
+                if (!m.Success) continue;
+                var id = m.Groups[1].Value;
+                if (!settings.ContainsKey(id)) settings[id] = new();
+                try { settings[id][m.Groups[2].Value] = JsonSerializer.Deserialize<string>(m.Groups[3].Value)!; }
+                catch (JsonException) { }
+            }
+            foreach (var prefs in settings.Values)
+            {
+                if (prefs.GetValueOrDefault("type") is not ("imap" or "pop3")) continue;
+                var rel = prefs.GetValueOrDefault("directory-rel", "");
+                var dir = rel.StartsWith("[ProfD]") ? System.IO.Path.Combine(profile, rel[7..]) : prefs.GetValueOrDefault("directory");
+                if (dir == null || !System.IO.Path.IsPathFullyQualified(dir) || dir.StartsWith(@"\\") || !prefs.TryGetValue("userName", out var email)) continue;
+                var path = System.IO.Path.GetFullPath(System.IO.Path.Combine(dir, "INBOX"));
+                if (File.Exists(path) && !result.Any(x => x.Path.Equals(path, StringComparison.OrdinalIgnoreCase)))
+                    result.Add(new(email, path));
+            }
+        }
+        return result;
+    }
+}
+
+public record Portal(string Name, Uri Url, string[] Domains)
+{
+    public bool Allows(Uri u) => u.Scheme == "https" && u.IsDefaultPort && u.UserInfo == "" &&
+        Domains.Any(d => u.IdnHost == d || u.IdnHost.EndsWith("." + d, StringComparison.Ordinal));
+
+    // Only follow invoice lookup paths. Upgrade legacy templates to HTTPS before navigation.
+    public static Portal? Identify(string href)
+    {
+        if (!Uri.TryCreate(WebUtility.HtmlDecode(href.Trim()), UriKind.Absolute, out var link) ||
+            link.Scheme is not ("http" or "https") || !link.IsDefaultPort || link.UserInfo != "" || link.OriginalString.Length > 8192) return null;
+        var u = new UriBuilder(link) { Scheme = "https", Port = -1, Fragment = "" }.Uri;
+        var path = u.AbsolutePath.TrimEnd('/').ToLowerInvariant();
+        var args = System.Web.HttpUtility.ParseQueryString(u.Query);
+        bool Has(string key) => !string.IsNullOrWhiteSpace(args[key]) && args.GetValues(key)?.Length == 1;
+
+        switch (u.IdnHost)
+        {
+            case "www.meinvoice.vn" or "meinvoice.vn" when path == "/tra-cuu" && Regex.IsMatch(args["sc"] ?? "", @"^[a-zA-Z0-9_-]{5,60}$"):
+                return new("MISA", u, ["meinvoice.vn", "misa.vn", "misacdn.net", "misacdn.com"]);
+            case "tracuu.ehoadon.vn" when Regex.IsMatch(path, @"^/[a-z0-9]{11}$") && u.Query.Length == 0:
+                return new("Bkav", u, ["ehoadon.vn"]);
+            case "portal.matbao.in" when path == "/invoice/viewfromemail" && Has("token"):
+                return new("Mắt Bão", u, ["matbao.in"]);
+            case "ehoadondientu.com" when path == "/tracuu.aspx" && Has("ma") && Has("e"):
+                return new("eHoaDonDienTu", u, ["ehoadondientu.com"]);
+            case var host when Regex.IsMatch(host, @"^[a-z0-9-]+\.easyinvoice\.com\.vn$") && path == "/invoice/viewfromemail" && Has("token"):
+                return new("EasyInvoice", u, [host]);
+            case var host when Regex.IsMatch(host, @"^[a-z0-9-]+\.vnpt-invoice\.com\.vn$") && path == "/invoice/getinvoice" && Has("token"):
+                return new("VNPT", u, [host]);
+            default: return null;
+        }
+    }
+
+    public static IEnumerable<Portal> Extract(MimeMessage mail)
+    {
+        var urls = new List<string>();
+        if (mail.HtmlBody is string html && html.Length <= 2_000_000)
+        {
+            var doc = new HtmlDocument();
+            doc.LoadHtml(html);
+            foreach (var a in doc.DocumentNode.Descendants("a"))
+                urls.Add(a.GetAttributeValue("href", ""));
+        }
+        if (mail.TextBody is string text && text.Length <= 2_000_000)
+            foreach (Match m in Regex.Matches(text, """https?://[^\s<>"']+""")) urls.Add(m.Value.TrimEnd('.', ',', ')'));
+        return urls.Select(Identify).OfType<Portal>()
+            .DistinctBy(x => x.Name == "MISA" ? System.Web.HttpUtility.ParseQueryString(x.Url.Query)["sc"] : x.Url.AbsoluteUri)
+            .Take(10);
+    }
+}
+
+public record Letter(string Id, DateTime Date, string Subject, string Domain, string Account = "");
+public record Request(Letter Letter, Portal Source)
+{
+    public string Key => Mail.Hash(Encoding.UTF8.GetBytes(Source.Url.AbsoluteUri));
+}
+public record Scan(int Count, int Unreadable, List<Request> Pending, int WithoutDate = 0, int ViaReceived = 0);
+
+public static class Mail
+{
+    public static string Hash(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes));
+    public static string Plain(string text) => new string(text.ToLowerInvariant().Replace('đ','d')
+        .Normalize(NormalizationForm.FormD).Where(c => CharUnicodeInfo.GetUnicodeCategory(c) != UnicodeCategory.NonSpacingMark).ToArray());
+
+    public static Scan Read(string file, DateTime start, DateTime? end, Func<Letter, MimePart, bool> attachment,
+        Action<Letter, string> review, CancellationToken ct, string account = "")
+    {
+        var pending = new List<Request>();
+        int count = 0, unreadable = 0, withoutDate = 0, viaReceived = 0;
+        using var stream = File.Open(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        var length = stream.Length;
+        var parser = new MimeParser(stream, MimeFormat.Mbox, persistent: true);
+        while (!parser.IsEndOfStream && parser.Position < length)
+        {
+            ct.ThrowIfCancellationRequested();
+            var offset = parser.Position;
+            MimeMessage mail;
+            try { mail = parser.ParseMessage(ct); }
+            catch (FormatException)
+            {
+                unreadable++;
+                if (parser.Position <= offset) break;
+                continue;
+            }
+            using (mail)
+            {
+                if (ushort.TryParse(mail.Headers["X-Mozilla-Status"], NumberStyles.HexNumber, null, out var flags) && (flags & 8) != 0) continue;
+                var sent = mail.Date;
+                if (sent == DateTimeOffset.MinValue)
+                {
+                    // When Date is missing, use the timestamp from the receiving mail server.
+                    var received = mail.Headers["Received"];
+                    if (received == null || received.LastIndexOf(';') < 0 ||
+                        !MimeKit.Utils.DateUtils.TryParse(received[(received.LastIndexOf(';') + 1)..].Trim(), out sent))
+                    { unreadable++; withoutDate++; continue; }
+                    viaReceived++;
+                }
+                var date = sent.LocalDateTime;
+                if (date.Date < start.Date || date.Date > end?.Date) continue;
+                count++;
+                var domain = mail.From.Mailboxes.FirstOrDefault()?.Address.Split('@').Last().ToLowerInvariant() ?? "";
+                var subject = Regex.Replace(mail.Subject ?? "", @"\s+", " ").Trim();
+                if (subject.Length > 350) subject = subject[..350];
+                var id = Hash(Encoding.UTF8.GetBytes(mail.MessageId ?? $"{date:O}|{subject}|{domain}"));
+                var letter = new Letter(id, date, subject, domain, account);
+                var title = Plain(subject);
+                var isInvoice = Regex.IsMatch(title, @"hoa\s*don|invoice|hddt|hd dt") &&
+                    !(domain == "google.com" && title.StartsWith("cam on ban da dien vao bieu mau"));
+                bool saved = false, invalid = false;
+                foreach (var part in mail.BodyParts.OfType<MimePart>())
+                {
+                    var ext = Path.GetExtension(part.FileName ?? "").ToLowerInvariant();
+                    var type = part.ContentType.MimeType.ToLowerInvariant();
+                    bool xml = ext == ".xml" || type is "text/xml" or "application/xml";
+                    if (!xml && ext != ".zip" && type != "application/zip") continue;
+                    if (attachment(letter, part)) saved = true;
+                    else if (xml || isInvoice) invalid = true;
+                }
+                if (saved)
+                {
+                    if (invalid) review(letter, "Có thêm tệp không đọc được hoặc không phải hóa đơn.");
+                    continue;
+                }
+                if (!isInvoice && !invalid && !Regex.IsMatch(domain, "invoice|hoadon|matbao|softdreams")) continue;
+                try
+                {
+                    var links = Portal.Extract(mail).ToArray();
+                    if (links.Length > 0) pending.AddRange(links.Select(p => new Request(letter, p)));
+                    else if (invalid || isInvoice)
+                        review(letter, invalid ? "Tệp XML/ZIP không hợp lệ hoặc không đúng mẫu hóa đơn." : "Không có XML hoặc liên kết được hỗ trợ. Kiểm tra thư gốc.");
+                }
+                catch (Exception e) when (e is FormatException or ArgumentException or InvalidOperationException)
+                { review(letter, "Không đọc được nội dung thư."); }
+            }
+        }
+        if (stream.Length < length) throw new IOException("Hộp thư đang được Thunderbird thu gọn.");
+        return new(count, unreadable, pending.OrderByDescending(x => x.Letter.Date).DistinctBy(x => x.Key).ToList(), withoutDate, viaReceived);
+    }
+}
