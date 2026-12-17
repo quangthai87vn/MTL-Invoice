@@ -2,6 +2,10 @@
 
 [Trang chính](../README.md) · [Hướng dẫn vận hành](VAN-HANH.md) · [Dữ liệu Excel](EXCEL.md)
 
+## Kiểm thử Web trên Docker
+
+Chạy `.\integration\test.ps1` trong PowerShell với Docker Desktop đang chạy Linux containers. Script tạo một dự án riêng, dùng mạng nội bộ và máy chủ IMAP TLS mô phỏng. Kiểm tra đăng nhập, quét ba hộp thư, lọc, tải XML và Excel, giao diện Chromium và khôi phục khi tắt tự quét. Khi kết thúc, script dọn các volume của dự án thử vừa tạo. Xem [triển khai Ubuntu](DOCKER.md) để đóng gói bản Web.
+
 ## 1. Chuẩn bị mã nguồn
 
 Sử dụng Windows x64, Git, PowerShell và .NET SDK 10. Dự án WPF nằm trong `app`. Dự án `tests` là chương trình kiểm thử chạy từ dòng lệnh. Không cần hộp thư thật để biên dịch hoặc chạy bộ kiểm thử mặc định.

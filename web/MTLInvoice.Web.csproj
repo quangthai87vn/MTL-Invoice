@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <PlaywrightPlatform>linux</PlaywrightPlatform>
+    <RootNamespace>MTLInvoice.Web</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../app/Mail.cs;../app/Invoice.cs;../app/InvoiceFilter.cs;../app/InvoiceItems.cs;../app/InvoiceWorkbook.cs;../app/MailboxWorkbook.cs;../app/PortalBrowser.cs;../app/Sync.cs" LinkBase="Core" />
+    <EmbeddedResource Include="../app/InvoiceTemplate.xlsx" LogicalName="MTL.InvoiceTemplate.xlsx" />
+    <PackageReference Include="MailKit" Version="5.1.1" />
+    <PackageReference Include="HtmlAgilityPack" Version="1.13.1" />
+    <PackageReference Include="Microsoft.Playwright" Version="1.66.0" />
+  </ItemGroup>
+</Project>

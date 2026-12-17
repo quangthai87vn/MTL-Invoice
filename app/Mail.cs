@@ -124,7 +124,11 @@ public static class Mail
         int count = 0, unreadable = 0, withoutDate = 0, viaReceived = 0;
         using var stream = File.Open(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
         var length = stream.Length;
+#if WINDOWS
         var parser = new MimeParser(stream, MimeFormat.Mbox, persistent: true);
+#else
+        var parser = new MimeParser(stream, MimeFormat.Mbox);
+#endif
         while (!parser.IsEndOfStream && parser.Position < length)
         {
             ct.ThrowIfCancellationRequested();
@@ -139,56 +143,68 @@ public static class Mail
             }
             using (mail)
             {
-                if (ushort.TryParse(mail.Headers["X-Mozilla-Status"], NumberStyles.HexNumber, null, out var flags) && (flags & 8) != 0) continue;
-                var sent = mail.Date;
-                if (sent == DateTimeOffset.MinValue)
-                {
-                    // When Date is missing, use the timestamp from the receiving mail server.
-                    var received = mail.Headers["Received"];
-                    if (received == null || received.LastIndexOf(';') < 0 ||
-                        !MimeKit.Utils.DateUtils.TryParse(received[(received.LastIndexOf(';') + 1)..].Trim(), out sent))
-                    { unreadable++; withoutDate++; continue; }
-                    viaReceived++;
-                }
-                var date = sent.LocalDateTime;
-                if (date.Date < start.Date || date.Date > end?.Date) continue;
-                count++;
-                var domain = mail.From.Mailboxes.FirstOrDefault()?.Address.Split('@').Last().ToLowerInvariant() ?? "";
-                var subject = Regex.Replace(mail.Subject ?? "", @"\s+", " ").Trim();
-                if (subject.Length > 350) subject = subject[..350];
-                var id = Hash(Encoding.UTF8.GetBytes(mail.MessageId ?? $"{date:O}|{subject}|{domain}"));
-                var letter = new Letter(id, date, subject, domain, account);
-                var title = Plain(subject);
-                var isInvoice = Regex.IsMatch(title, @"hoa\s*don|invoice|hddt|hd dt") &&
-                    !(domain == "google.com" && title.StartsWith("cam on ban da dien vao bieu mau"));
-                bool saved = false, invalid = false;
-                foreach (var part in mail.BodyParts.OfType<MimePart>())
-                {
-                    var ext = Path.GetExtension(part.FileName ?? "").ToLowerInvariant();
-                    var type = part.ContentType.MimeType.ToLowerInvariant();
-                    bool xml = ext == ".xml" || type is "text/xml" or "application/xml";
-                    if (!xml && ext != ".zip" && type != "application/zip") continue;
-                    if (attachment(letter, part)) saved = true;
-                    else if (xml || isInvoice) invalid = true;
-                }
-                if (saved)
-                {
-                    if (invalid) review(letter, "Có thêm tệp không đọc được hoặc không phải hóa đơn.");
-                    continue;
-                }
-                if (!isInvoice && !invalid && !Regex.IsMatch(domain, "invoice|hoadon|matbao|softdreams")) continue;
-                try
-                {
-                    var links = Portal.Extract(mail).ToArray();
-                    if (links.Length > 0) pending.AddRange(links.Select(p => new Request(letter, p)));
-                    else if (invalid || isInvoice)
-                        review(letter, invalid ? "Tệp XML/ZIP không hợp lệ hoặc không đúng mẫu hóa đơn." : "Không có XML hoặc liên kết được hỗ trợ. Kiểm tra thư gốc.");
-                }
-                catch (Exception e) when (e is FormatException or ArgumentException or InvalidOperationException)
-                { review(letter, "Không đọc được nội dung thư."); }
+                var match = Inspect(mail, start, end, account, attachment, review, pending, out var fallback);
+                if (match == null) { unreadable++; withoutDate++; }
+                if (fallback) viaReceived++;
+                if (match == true) count++;
             }
         }
         if (stream.Length < length) throw new IOException("Hộp thư đang được Thunderbird thu gọn.");
         return new(count, unreadable, pending.OrderByDescending(x => x.Letter.Date).DistinctBy(x => x.Key).ToList(), withoutDate, viaReceived);
+    }
+
+    // Shared MIME handling for Thunderbird mbox and read-only IMAP.
+    // Null indicates a missing date, false means the message is outside the scan.
+    public static bool? Inspect(MimeMessage mail, DateTime start, DateTime? end, string account,
+        Func<Letter, MimePart, bool> attachment, Action<Letter, string> review, List<Request> pending, out bool usedReceived)
+    {
+        usedReceived = false;
+        if (ushort.TryParse(mail.Headers["X-Mozilla-Status"], NumberStyles.HexNumber, null, out var flags) && (flags & 8) != 0) return false;
+        var sent = mail.Date;
+        if (sent == DateTimeOffset.MinValue)
+        {
+            // When Date is missing, use the timestamp from the receiving mail server.
+            var received = mail.Headers["Received"];
+            if (received == null || received.LastIndexOf(';') < 0 ||
+                !MimeKit.Utils.DateUtils.TryParse(received[(received.LastIndexOf(';') + 1)..].Trim(), out sent))
+            { return null; }
+            usedReceived = true;
+        }
+        var date = sent.LocalDateTime;
+        if (date.Date < start.Date || date.Date > end?.Date) return false;
+        var domain = mail.From.Mailboxes.FirstOrDefault()?.Address.Split('@').Last().ToLowerInvariant() ?? "";
+        var subject = Regex.Replace(mail.Subject ?? "", @"\s+", " ").Trim();
+        if (subject.Length > 350) subject = subject[..350];
+        var id = Hash(Encoding.UTF8.GetBytes(mail.MessageId ?? $"{date:O}|{subject}|{domain}"));
+        var letter = new Letter(id, date, subject, domain, account);
+        var title = Plain(subject);
+        var isInvoice = Regex.IsMatch(title, @"hoa\s*don|invoice|hddt|hd dt") &&
+            !(domain == "google.com" && title.StartsWith("cam on ban da dien vao bieu mau"));
+        bool saved = false, invalid = false;
+        foreach (var part in mail.BodyParts.OfType<MimePart>())
+        {
+            var ext = Path.GetExtension(part.FileName ?? "").ToLowerInvariant();
+            var type = part.ContentType.MimeType.ToLowerInvariant();
+            bool xml = ext == ".xml" || type is "text/xml" or "application/xml";
+            if (!xml && ext != ".zip" && type != "application/zip") continue;
+            if (attachment(letter, part)) saved = true;
+            else if (xml || isInvoice) invalid = true;
+        }
+        if (saved)
+        {
+            if (invalid) review(letter, "Có thêm tệp không đọc được hoặc không phải hóa đơn.");
+            return true;
+        }
+        if (!isInvoice && !invalid && !Regex.IsMatch(domain, "invoice|hoadon|matbao|softdreams")) return true;
+        try
+        {
+            var links = Portal.Extract(mail).ToArray();
+            if (links.Length > 0) pending.AddRange(links.Select(p => new Request(letter, p)));
+            else if (invalid || isInvoice)
+                review(letter, invalid ? "Tệp XML/ZIP không hợp lệ hoặc không đúng mẫu hóa đơn." : "Không có XML hoặc liên kết được hỗ trợ. Kiểm tra thư gốc.");
+        }
+        catch (Exception e) when (e is FormatException or ArgumentException or InvalidOperationException)
+        { review(letter, "Không đọc được nội dung thư."); }
+        return true;
     }
 }

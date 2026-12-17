@@ -1,6 +1,33 @@
 # MTL Invoice
 
-**MTL Invoice 1.5** là ứng dụng Windows x64 thu thập hóa đơn điện tử đầu vào từ các Hộp thư đến đã đồng bộ trong Thunderbird. Ứng dụng lưu nguyên bản XML theo năm và tháng, tạo một tệp Excel cho mỗi hộp thư nhận và duy trì bảng tổng hợp chung.
+MTL Invoice thu thập hóa đơn điện tử đầu vào, giữ nguyên tệp XML và xuất Excel theo từng hộp thư nhận. Mỗi tệp có hai sheet **Hóa đơn** và **Hàng hóa**, sắp từ cũ đến mới theo ngày lập trong XML.
+
+| Phiên bản | Cách lấy thư | Hướng dẫn |
+|---|---|---|
+| **Web trên Docker** | Đọc trực tiếp nhiều hộp thư qua IMAP TLS 993, chạy nền trên Ubuntu hoặc Docker Desktop | [Cài đặt, cập nhật và sao lưu](docs/DOCKER.md) |
+| **Windows 1.5** | Đọc thư đã đồng bộ trong Thunderbird trên Windows x64 | [Vận hành trên Windows](docs/VAN-HANH.md) |
+
+## Chạy bản Web trên Ubuntu
+
+Trên Ubuntu x86-64 có Git, Docker Engine và Docker Compose hỗ trợ `--wait`, chạy lần đầu bằng tài khoản có quyền dùng Docker.
+
+```sh
+git clone --branch main https://github.com/quangthai87vn/MTL-Invoice.git "$HOME/mtl-invoice" &&
+cd "$HOME/mtl-invoice" &&
+sh deploy/start.sh
+```
+
+Web chỉ lắng nghe tại `127.0.0.1:5188` trên máy chủ. Mật khẩu quản trị được tạo trong `.local/web_password`. Xem [cách truy cập qua SSH](docs/DOCKER.md#truy-cap) rồi vào **Cấu hình** để thêm hộp thư. Mặc định bản Web chỉ lấy tệp đính kèm. Chọn thêm MISA hoặc các cổng tra cứu khác nếu cần.
+
+Khi đã có bản mới trên GitHub, [cập nhật tại thư mục đã cài](docs/DOCKER.md#cap-nhat). Script sao lưu dữ liệu và giữ lại image cũ để quay lui.
+
+```sh
+cd "$HOME/mtl-invoice" &&
+git pull --ff-only origin main &&
+sh deploy/update.sh
+```
+
+## Bản Windows với Thunderbird
 
 [Hướng dẫn vận hành](docs/VAN-HANH.md) · [Cách đọc bảng Excel](docs/EXCEL.md) · [Biên dịch và kiểm thử](docs/PHAT-TRIEN.md)
 
@@ -8,14 +35,14 @@
 
 *Ảnh minh họa dùng dữ liệu giả lập. Tất cả địa chỉ trong ví dụ thuộc miền example.org.*
 
-## Bắt đầu
+### Bắt đầu
 
 1. **Chuẩn bị Thunderbird.** Đồng bộ nội dung thư và tệp đính kèm xuống máy. Phiên bản này đọc tệp `INBOX` dạng mbox của tài khoản IMAP hoặc POP3.
 2. **Chuẩn bị chương trình.** Nếu đã có bản đóng gói, giải nén toàn bộ và giữ thư mục `.playwright` cạnh `MTLInvoice.exe`. Nếu tải mã nguồn GitHub, hãy [biên dịch bản Windows](docs/PHAT-TRIEN.md) bằng .NET SDK 10.
 3. **Mở `MTLInvoice.exe`.** Với cấu hình mặc định, ứng dụng quét ngay tất cả hộp thư tìm thấy từ ngày 01/01/2026. Xem [cách cấu hình trước lần quét đầu](docs/VAN-HANH.md#truoc-khi-quet) nếu cần giới hạn tài khoản hoặc tắt truy cập trang tra cứu.
 4. **Xem kết quả.** Tại **Email nguồn**, chọn hộp thư nhận rồi bấm **Mở Excel riêng**. Chọn **Tất cả hộp thư** để mở **Excel tổng hợp**. Mục **Cần kiểm tra** liệt kê những thư cần xem lại trong Thunderbird.
 
-## Kết quả sau một lượt quét
+### Kết quả sau một lượt quét
 
 | Bạn muốn | Thao tác | Kết quả |
 |---|---|---|
@@ -26,7 +53,7 @@
 
 Mỗi tệp Excel có hai sheet **Hóa đơn** và **Hàng hóa**, sắp theo ngày lập trong XML từ cũ đến mới. Một XML giống hệt nhau được tính một lần trong bảng tổng hợp, ngay cả khi hai hộp thư cùng nhận. Tệp của từng hộp thư vẫn thể hiện hóa đơn đó.
 
-## Phạm vi hoạt động
+### Phạm vi hoạt động trên Windows
 
 - Chương trình đọc thư cục bộ, không cần mật khẩu email. Thunderbird chịu trách nhiệm nhận và đồng bộ thư mới. Đóng MTL Invoice sẽ dừng lịch quét.
 - Khi bật **Tự quét mỗi 5 phút**, lượt tiếp theo bắt đầu khoảng 5 phút sau khi lượt trước kết thúc.
@@ -38,6 +65,7 @@ Mỗi tệp Excel có hai sheet **Hóa đơn** và **Hàng hóa**, sắp theo ng
 
 | Tài liệu | Nội dung |
 |---|---|
+| [Web và Docker trên Ubuntu](docs/DOCKER.md) | Cài từ GitHub hoặc tệp nén, kết nối IMAP, truy cập từ xa, cập nhật và khôi phục |
 | [Vận hành và xử lý sự cố](docs/VAN-HANH.md) | Thiết lập, chọn hộp thư, lịch quét, lọc, đối chiếu, sao lưu và phục hồi |
 | [Dữ liệu Excel](docs/EXCEL.md) | Ánh xạ từng cột từ XML, cách tính tổng, hóa đơn trùng và hóa đơn đến muộn |
 | [Phát triển](docs/PHAT-TRIEN.md) | Biên dịch, kiểm thử ngoại tuyến, đóng gói, cấu trúc mã và các lệnh chẩn đoán |

@@ -150,7 +150,7 @@ public sealed class Store
         finally { File.Delete(temp); }
     }
 
-    bool Valid(Saved entry)
+    internal bool Valid(Saved entry)
     {
         if (entry?.Relative == null || entry.Bill == null || !Regex.IsMatch(entry.Relative, @"^\d{4}[\\/]\d{2}[\\/][a-zA-Z0-9_-]+\.xml$")) return false;
         var path = Path.Combine(Root, entry.Relative);

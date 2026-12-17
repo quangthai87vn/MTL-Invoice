@@ -16,7 +16,8 @@ public sealed class PortalBrowser : IAsyncDisposable
         if (_browser?.IsConnected != true)
             _browser = await _driver.Chromium.LaunchAsync(new()
             {
-                Channel = "msedge", Headless = true, ChromiumSandbox = true, Timeout = 20000
+                Channel = OperatingSystem.IsWindows() ? "msedge" : null,
+                Headless = true, ChromiumSandbox = true, Timeout = 20000
             }).WaitAsync(token);
     }
 

@@ -3,6 +3,16 @@
 **/obj/
 **/.playwright/
 .work/
+.local/
+backups/
+*.tar.gz
+*.tar.gz.sha256
+web-data/
+secrets/
+*.p12
+*.crt
+*.mbx
+*.log.*
 .vs/
 .idea/
 MTL Invoice/

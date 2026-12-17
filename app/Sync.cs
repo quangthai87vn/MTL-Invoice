@@ -10,6 +10,7 @@ public sealed record Options(string Output, DateTime From, [property: System.Tex
         .Where(i => Accounts == null || Accounts.Contains(i.Account, StringComparer.OrdinalIgnoreCase))
         .DistinctBy(i => i.Path, StringComparer.OrdinalIgnoreCase)
         .OrderBy(i => i.Account, StringComparer.OrdinalIgnoreCase).ToArray();
+    public bool MisaOnly { get; init; }
     public static readonly DateTime First = new(2026, 1, 1);
     public static Options Default => new(Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "Hoa don XML")), First);
 }
@@ -17,7 +18,13 @@ public record Update(string Message, Outcome? Row = null, int Scanned = 0, int L
 public record Summary(int Scanned, int Unreadable, int Links, int Created, int Saved, int Reviews, WorkbookResult Excel,
     int InboxCount, string[] Missing, MailboxReport[] Mailboxes);
 
-public sealed class Sync
+public interface IInboxReader
+{
+    Task<Scan> ReadAsync(Inbox box, Options options, Store store, Action<Letter, Saved, bool> received,
+        Action<Letter, string> review, CancellationToken ct);
+}
+
+public sealed class Sync(IInboxReader? reader = null)
 {
     readonly Dictionary<string, DateTime> _retryAfter = new();
     public async Task<Summary> RunAsync(IEnumerable<Inbox> available, Options options, bool manual, Action<Update> progress, CancellationToken ct)
@@ -72,7 +79,10 @@ public sealed class Sync
             progress(new($"Đang đọc {box.Account}   ·   Hộp thư {++current}/{inboxes.Length}", Scanned: scanned));
             try
             {
-                var scan = Mail.Read(box.Path, options.From, null, Attachment, (l, s) => Review(l, s), ct, box.Account);
+                var scan = reader == null
+                    ? Mail.Read(box.Path, options.From, null, Attachment, (l, s) => Review(l, s), ct, box.Account)
+                    : await reader.ReadAsync(box, options, store, (l, f, fresh) => Success(l, "Đính kèm", f, fresh),
+                        (l, s) => Review(l, s), ct);
                 scanned += scan.Count;
                 scannedByAccount[box.Account] = scannedByAccount.GetValueOrDefault(box.Account) + scan.Count;
                 unreadable += scan.Unreadable;
@@ -99,6 +109,7 @@ public sealed class Sync
                 foreach (var saved in prior) Success(letter, portal.Name, saved, false, copies);
             }
             else if (!options.PortalsEnabled) Review(letter, "Đang tắt tải qua liên kết.", portal, copies);
+            else if (options.MisaOnly && portal.Name != "MISA") Review(letter, "Chỉ bật liên kết MISA.", portal, copies);
             else if (!manual && _retryAfter.GetValueOrDefault(item.Key) > DateTime.UtcNow)
                 Review(letter, "Đã hẹn thử lại. Chọn Quét ngay để thử sớm hơn.", portal, copies);
             else
@@ -125,7 +136,8 @@ public sealed class Sync
                     Review(letter, e switch
                     {
                         InvalidDataException => $"{portal.Name} chưa trả về XML hóa đơn hợp lệ.",
-                        _ when browser.Step.StartsWith("Mở") => "Không mở được Microsoft Edge. Kiểm tra cài đặt Edge.",
+                        _ when browser.Step.StartsWith("Mở") => OperatingSystem.IsWindows()
+                            ? "Không mở được Microsoft Edge. Kiểm tra cài đặt Edge." : "Không mở được Chromium. Kiểm tra cấu hình Docker.",
                         _ => $"Chưa hoàn tất bước “{browser.Step}”. Kiểm tra mạng hoặc mở tra cứu thủ công."
                     }, portal, copies);
                 }

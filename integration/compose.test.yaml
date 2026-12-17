@@ -1,0 +1,34 @@
+services:
+  mock:
+    image: mtl-invoice-web:${MTL_TAG:-local}
+    entrypoint: ["sh","/fixture/start.sh"]
+    volumes:
+      - ./integration:/fixture:ro
+      - certs:/data
+    networks:
+      default:
+        aliases: [imap.test]
+    healthcheck:
+      test: ["CMD","test","-f","/data/ready"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+  web:
+    environment:
+      SSL_CERT_FILE: /fixture-certs/ca.crt
+      MTL_IMAP_HOST: imap.test
+      MTL_IMAP_ACCOUNTS: alpha@example.org,beta@example.org,empty@example.org,new@example.org
+    volumes:
+      - certs:/fixture-certs:ro
+      - ./integration:/fixture:ro
+    depends_on:
+      mock:
+        condition: service_healthy
+volumes:
+  certs:
+secrets:
+  web_password:
+    file: ./.work/imap-test-secret
+networks:
+  default:
+    internal: true

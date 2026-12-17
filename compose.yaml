@@ -1,0 +1,42 @@
+name: mtl-invoice
+services:
+  web:
+    image: mtl-invoice-web:${MTL_TAG:-local}
+    build:
+      context: .
+    restart: unless-stopped
+    init: true
+    user: pwuser
+    ports:
+      - "127.0.0.1:${MTL_PORT:-5188}:8080"
+    environment:
+      MTL_SECURE_COOKIE: "${MTL_SECURE_COOKIE:-false}"
+      MTL_IMAP_HOST: "${MTL_IMAP_HOST:-}"
+      MTL_IMAP_ACCOUNTS: "${MTL_IMAP_ACCOUNTS:-}"
+    volumes:
+      - data:/data
+      - keys:/keys
+    secrets:
+      - web_password
+    security_opt:
+      - no-new-privileges:true
+      - seccomp=./deploy/chromium-seccomp.json
+    cap_drop: [ALL]
+    shm_size: 512mb
+    stop_grace_period: 40s
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/healthz"]
+      interval: 20s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    logging:
+      options:
+        max-size: "10m"
+        max-file: "3"
+volumes:
+  data:
+  keys:
+secrets:
+  web_password:
+    file: ./.local/web_password

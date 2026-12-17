@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MTL Invoice · Hóa đơn đầu vào</title>
+<link rel="stylesheet" href="/app.css"><script defer src="/app.js"></script>
+</head>
+<body>
+<section id="login" hidden>
+ <form id="signin" class="panel">
+  <div class="brand"><b><svg aria-hidden="true"><use href="/icons.svg#brand"/></svg></b>MTL Invoice</div>
+  <h1>Đăng nhập quản trị</h1><p>Quản lý hóa đơn đầu vào và các hộp thư IMAP.</p>
+  <label>Mật khẩu quản trị<input autocomplete="current-password" required type="password" id="password" autofocus></label>
+  <button class="primary">Đăng nhập</button>
+  <small>Dùng mật khẩu Web được tạo khi cài đặt máy chủ.</small>
+ </form>
+</section>
+<div id="dashboard" hidden>
+<header><div class="wrap line">
+ <div class="brand"><b><svg aria-hidden="true"><use href="/icons.svg#brand"/></svg></b>MTL Invoice</div>
+ <nav><button id="setup"><svg aria-hidden="true"><use href="/icons.svg#setup"/></svg>Cấu hình</button><button id="logout" aria-label="Đăng xuất" title="Đăng xuất"><svg aria-hidden="true"><use href="/icons.svg#exit"/></svg></button></nav>
+</div></header>
+<main class="wrap">
+ <div class="line title"><div><h1>Hóa đơn đầu vào</h1><p id="status" role="status"></p></div>
+ <button id="scan" class="primary"><svg aria-hidden="true"><use href="/icons.svg#refresh"/></svg>Quét ngay</button></div>
+ <div id="issues" role="alert" hidden></div>
+ <section class="panel">
+  <div class="line source"><label>Email nguồn<select id="account" aria-label="Email nguồn"></select></label>
+   <div class="line book"><span id="excelStats"></span><a class="button excel" id="excel"><svg aria-hidden="true"><use href="/icons.svg#down"/></svg><span>Excel tổng hợp</span></a></div></div>
+  <div id="metrics">
+   <div><b><svg aria-hidden="true"><use href="/icons.svg#mail"/></svg></b><div>Thư đã quét<strong id="mail">0</strong></div></div>
+   <div><b><svg aria-hidden="true"><use href="/icons.svg#check"/></svg></b><div>XML đã lưu<strong id="saved">0</strong></div></div>
+   <div><b><svg aria-hidden="true"><use href="/icons.svg#down"/></svg></b><div>Qua liên kết<strong id="links">0</strong></div></div>
+   <div><b><svg aria-hidden="true"><use href="/icons.svg#warn"/></svg></b><div>Cần kiểm tra<strong id="review">0</strong></div></div>
+  </div>
+ </section>
+ <section class="panel board">
+  <div class="line toolbar">
+   <nav id="tabs"><button data-tab="" class="active">Tất cả</button><button data-tab="saved">Đã lưu</button><button data-tab="review">Cần kiểm tra</button></nav>
+   <div class="line tools"><input type="search" id="quick" aria-label="Tìm hóa đơn" placeholder="Tìm số HĐ, MST, hàng hóa">
+    <button id="filter"><svg aria-hidden="true"><use href="/icons.svg#filter"/></svg><span>Bộ lọc</span></button><button id="reset" hidden>Xóa lọc</button></div>
+  </div>
+  <div class="scroll" id="table"><table><thead><tr><th>Ngày</th><th>Số HĐ</th><th>Người bán / Tiêu đề thư</th><th>Nguồn / Hộp thư</th><th class="right">Thanh toán</th><th>Tệp gốc</th></tr></thead><tbody id="rows"></tbody></table></div>
+  <div id="empty" hidden><b><svg aria-hidden="true"><use href="/icons.svg#mail"/></svg></b><h2></h2><p></p><button class="primary" id="add">Thêm hộp thư IMAP</button></div>
+  <footer class="line"><span id="total"></span><div class="line tools">
+   <button id="prev" aria-label="Trang trước">‹</button><span id="page"></span><button id="next" aria-label="Trang sau">›</button>
+   <button id="export"><svg aria-hidden="true"><use href="/icons.svg#down"/></svg>Xuất Excel theo lọc</button>
+  </div></footer>
+ </section>
+</main>
+</div>
+<dialog id="config">
+ <div class="line"><h2>Cấu hình đồng bộ</h2><button class="close" aria-label="Đóng">×</button></div>
+ <form id="schedule">
+  <div class="grid">
+   <label>Quét thư từ ngày<input name="from" type="date" required></label>
+   <label>Khoảng cách giữa các lượt (phút)<input name="minutes" type="number" min="1" max="1440" required></label>
+   <label>Tra cứu qua liên kết<select name="portals"><option value="off">Chỉ lấy tệp đính kèm</option><option value="misa">Chỉ thêm MISA meInvoice</option><option value="all">Cả 6 nhà cung cấp</option></select></label>
+   <label class="check"><input type="checkbox" name="automatic">Tự quét khi chạy nền</label>
+  </div>
+  <small>Khi bật liên kết, nhà cung cấp tương ứng sẽ nhận các tham số tra cứu có trong email.</small>
+  <button>Lưu lịch quét</button>
+ </form>
+ <h3>Hộp thư nhận</h3><div id="boxes"></div>
+ <form id="addForm">
+  <h3 id="formTitle">Thêm hộp thư IMAP</h3>
+  <div class="grid">
+   <label>Email nguồn<input name="address" type="email" placeholder="ketoan@example.org" autocomplete="off" required></label>
+   <label>Máy chủ IMAP · TLS 993<input name="host" placeholder="imap.example.org" autocomplete="off" required></label>
+   <label>Tên đăng nhập IMAP<input name="user" placeholder="Mặc định dùng email" autocomplete="off"></label>
+   <label>Mật khẩu ứng dụng<input name="secret" type="password" autocomplete="new-password" required></label>
+  </div>
+  <small>Chỉ đọc INBOX. Khi sửa, nhập lại mật khẩu. Mỗi địa chỉ nhận dùng một cấu hình riêng.</small>
+  <div class="line"><button type="button" id="cancelEdit" hidden>Hủy sửa</button><button class="primary">Lưu hộp thư</button></div>
+ </form>
+</dialog>
+<dialog id="filters">
+ <form id="advanced">
+  <div class="line"><h2>Bộ lọc hóa đơn</h2><button class="close" type="button" aria-label="Đóng">×</button></div>
+  <div class="grid">
+   <label>Ngày lập từ<input type="date" name="from"></label><label>Đến hết ngày<input type="date" name="to"></label>
+   <label>Số hóa đơn<input name="number"></label><label>Ký hiệu<input name="series"></label>
+   <label>Người bán hoặc MST<input name="seller"></label><label>Người mua hoặc MST<input name="buyer"></label>
+   <label>Thanh toán từ (đ)<input name="minimum" type="number" step="any"></label><label>Đến (đ)<input name="maximum" type="number" step="any"></label>
+   <label>Tên hoặc mã hàng<input name="product"></label><label>Thuế suất<input name="tax" placeholder="8%, 10%, KCT…"></label>
+   <label>Nguồn XML<select name="source"><option value="">Tất cả</option><option>Đính kèm</option><option>MISA</option><option>Bkav</option><option>Mắt Bão</option><option>EasyInvoice</option><option>eHoaDonDienTu</option><option>VNPT</option></select></label>
+   <label class="check"><input type="checkbox" name="missingBuyerTax">Thiếu MST người mua</label>
+  </div>
+  <div class="line"><button type="reset">Xóa điều kiện</button><button class="primary">Áp dụng</button></div>
+ </form>
+</dialog>
+<dialog id="details"><div class="line"><h2>Chi tiết hóa đơn</h2><button class="close" aria-label="Đóng">×</button></div>
+ <div id="description"></div><div class="scroll"><table><thead><tr><th>Mặt hàng</th><th>SL</th><th>Đơn giá</th><th>Thành tiền</th><th>Thuế</th></tr></thead><tbody id="goods"></tbody></table></div>
+</dialog>
+<div class="toast" role="status" hidden></div>
+</body></html>
