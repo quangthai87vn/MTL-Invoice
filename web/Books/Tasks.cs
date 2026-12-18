@@ -57,7 +57,7 @@ internal static partial class BookApi
         return Results.Ok(new { items, counts, total, page = current, pageSize = size, editable = edit });
     }
 
-    static async Task<IResult> TaskDetail(Guid companyId, Guid id, InvoiceDb db, HttpContext c, CancellationToken ct)
+    static async Task<IResult> TaskDetail(Guid companyId, Guid id, InvoiceDb db, Ledger ledger, HttpContext c, CancellationToken ct)
     {
         await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
         var co = await Access(db, c, companyId);
@@ -73,6 +73,28 @@ internal static partial class BookApi
                                         where m.CompanyId == companyId && m.Id == item.MessageId
                                         select new { m.Sender, b.Address, m.ReceivedAt }).SingleOrDefaultAsync(ct) : null;
         var manager = co.Role is Roles.Admin or Roles.Super;
+        var reason = item.Reason;
+        object? vnd = null;
+        if (item.DocumentId != null && item.State == "Open" && CanEdit(co))
+        {
+            var doc = await db.Documents.AsNoTracking().SingleAsync(x => x.CompanyId == companyId && x.Id == item.DocumentId, ct);
+            var bytes = await ledger.Original(companyId, doc.Digest, ct);
+            if (bytes == null) reason = "Không xác minh được tệp gốc. Kiểm tra kho XML.";
+            else if (bytes.AsSpan().StartsWith("%PDF-"u8))
+                reason = "Tệp đã nhận là PDF. Hãy lấy đúng XML từ thư gốc hoặc yêu cầu bên bán gửi lại. Không đổi đuôi tệp.";
+            else if (ParsedBill.Read(bytes, co.TaxId).Reason == ParsedBill.MissingCurrency)
+            {
+                reason = ParsedBill.MissingCurrency;
+                if (manager && doc.BuyerTax == co.TaxId)
+                {
+                    var parsed = ParsedBill.Read(bytes, co.TaxId, confirmedVnd: true);
+                    if (parsed.Bill is { } bill && !await db.Invoices.AnyAsync(x => x.CompanyId == companyId &&
+                        (x.BusinessKey == parsed.BusinessKey || x.DocumentId == doc.Id), ct))
+                        vnd = new { bill.Number, bill.Series, bill.SellerTax, bill.Seller, bill.Date, bill.Net, bill.Vat,
+                            bill.Paid, parsed.AmountWords };
+                }
+            }
+        }
         var choices = manager ? await Handlers(db, companyId).OrderBy(u => u.FullName).ThenBy(u => u.Id)
             .Select(u => new { u.Id, u.FullName }).ToArrayAsync(ct) : null;
         return Results.Ok(new
@@ -82,7 +104,8 @@ internal static partial class BookApi
             handler = CanEdit(co) ? await db.Users.Where(u => u.Id == item.HandlerId)
                 .Select(u => new { u.Id, u.FullName }).SingleOrDefaultAsync(ct) : null,
             canRetry = c.Actor().IsSystemAdmin && await RetryBox(db, item, ct) != null,
-            item.Reason,
+            reason,
+            vnd,
             item.State,
             item.Due,
             item.Version,
@@ -92,6 +115,56 @@ internal static partial class BookApi
             editable = CanEdit(co),
             history = CanEdit(co) ? await HistoryOf(db, companyId, null, id, ct) : []
         });
+    }
+
+    internal sealed record ConfirmMoney(int Version, string? Note, bool Confirm);
+
+    static async Task<IResult> ConfirmVnd(Guid companyId, Guid id, ConfirmMoney input,
+        InvoiceDb db, Ledger ledger, HttpContext c, CancellationToken ct)
+    {
+        var co = await Access(db, c, companyId);
+        if (co == null) return Results.NotFound();
+        if (co.Role is not (Roles.Admin or Roles.Super)) return Deny();
+        if (!input.Confirm || string.IsNullOrWhiteSpace(input.Note) || !ValidNote(input.Note) || input.Note.Length > 1000)
+            return Results.BadRequest("Cần xác nhận VND và ghi căn cứ đối chiếu (tối đa 1.000 ký tự).");
+        c.Scope(companyId); c.Target(id);
+        await ledger.LockAsync(companyId, ct);
+        var task = await db.ReviewTasks.SingleOrDefaultAsync(t => t.CompanyId == companyId && t.Id == id, ct);
+        if (task == null) return Results.NotFound();
+        if (task.State != "Open" || task.DocumentId == null || task.Version != input.Version) return Conflict();
+        var doc = await db.Documents.SingleOrDefaultAsync(d => d.Id == task.DocumentId && d.CompanyId == companyId &&
+            d.State == "Review" && d.BuyerTax == co.TaxId, ct);
+        if (doc == null) return Conflict();
+        var bytes = await ledger.Original(companyId, doc.Digest, ct);
+        if (bytes == null || bytes.Length != doc.Size) return Conflict();
+        var parsed = ParsedBill.Read(bytes, co.TaxId, confirmedVnd: true);
+        if (parsed.Bill == null || parsed.State != "Accepted") return Conflict();
+        if (await db.Invoices.AnyAsync(i => i.CompanyId == companyId &&
+            (i.DocumentId == doc.Id || i.BusinessKey == parsed.BusinessKey), ct))
+            return Results.Conflict("Đã có hóa đơn cùng khóa. Cần kiểm tra bản trùng trước.");
+
+        // The v2 transaction filter holds the access lock and commits the audit,
+        // document, all deliveries' review tasks and bill together.
+        var bill = await ledger.SaveBillAsync(doc, parsed, ct);
+        doc.Parser = ParsedBill.ConfirmedVnd;
+        doc.State = "Accepted";
+        var note = "Xác nhận VND cho XML thiếu DVTTe. " + input.Note.Trim();
+        var actor = c.Actor().Id;
+        db.Changes.Add(new BookChange { CompanyId = companyId, InvoiceId = bill.Id,
+            ActorId = actor, Before = "Open", After = "Pending", Note = note });
+        var tasks = await db.ReviewTasks.Where(t => t.CompanyId == companyId && t.DocumentId == doc.Id &&
+            t.State == "Open").ToListAsync(ct);
+        foreach (var t in tasks)
+        {
+            db.Changes.Add(new BookChange { CompanyId = companyId, TaskId = t.Id, ActorId = actor,
+                Before = t.State, After = "Closed", Note = note });
+            t.State = "Closed";
+            t.HandlerId = actor;
+            t.Version++;
+        }
+        await db.TouchBooks(companyId, ct);
+        c.Items["operation"] = "ConfirmVnd";
+        return Results.Ok(new { bill.Id });
     }
 
     static IQueryable<Person> Handlers(InvoiceDb db, Guid companyId) =>

@@ -48,14 +48,14 @@ internal static partial class BookApi
                                    join d in db.Documents on b.DocumentId equals d.Id
                                    where d.CompanyId == companyId && d.State == "Accepted" && d.BuyerTax == co.TaxId
                                    orderby b.Id
-                                   select new { d.Digest, b.Currency, b.Gross, b.Number, b.IssueDate, b.SellerTaxId, b.Template, b.Series }).ToListAsync(ct);
+                                   select new { d.Digest, d.Parser, b.Currency, b.Gross, b.Number, b.IssueDate, b.SellerTaxId, b.Template, b.Series }).ToListAsync(ct);
             if (selection.Count != totals.Total) return Conflict();
             await tx.CommitAsync(ct);
             var groups = new Dictionary<string, List<ExcelInvoice>>();
             foreach (var row in selection)
             {
                 var bytes = await ledger.Original(companyId, row.Digest, ct);
-                var parsed = bytes == null ? null : ParsedBill.Read(bytes, co.TaxId);
+                var parsed = bytes == null ? null : ParsedBill.Read(bytes, co.TaxId, row.Parser == ParsedBill.ConfirmedVnd);
                 if (parsed?.Bill is not ExcelInvoice bill || parsed.Currency != row.Currency || bill.Total != row.Gross ||
                    bill.Date != row.IssueDate || bill.Number != row.Number || bill.SellerTax != row.SellerTaxId || bill.Series != row.Template + row.Series)
                     return Results.Conflict("XML thiếu, sai mã băm hoặc không khớp sổ. Đã dừng xuất để kiểm tra.");

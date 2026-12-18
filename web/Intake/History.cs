@@ -211,6 +211,8 @@ internal static class History
         var map = await db.HistoryMaps.SingleOrDefaultAsync(x => x.Source == source, ct);
         var owner = map?.CompanyId ?? companyId;
         var co = owner == null || source == Inventory.Unknown ? null : await db.Companies.FindAsync(owner.Value);
+        var confirmed = await db.Documents.Where(d => d.CompanyId == owner && d.State == "Accepted" &&
+            d.Parser == ParsedBill.ConfirmedVnd).Select(d => d.Digest).ToHashSetAsync(ct);
         var rows = new List<Entry>();
         foreach (var hash in part.Hashes)
         {
@@ -218,7 +220,7 @@ internal static class History
             var data = inv.Bytes(hash);
             if (data == null) { rows.Add(new(hash, "Missing", "Thiếu tệp hoặc sai SHA-256.")); continue; }
             if (co == null) { rows.Add(new(hash, "Unassigned", "Chưa xác nhận công ty.")); continue; }
-            var parsed = ParsedBill.Read(data, co.TaxId);
+            var parsed = ParsedBill.Read(data, co.TaxId, confirmed.Contains(hash));
             var bill = parsed.Bill;
             rows.Add(new(hash, parsed.State, parsed.Reason, bill?.Date.ToString("yyyy-MM"), parsed.Currency,
                 bill?.Net, bill?.Vat, bill?.Total, bill?.Items.Length ?? 0, parsed.BusinessKey, parsed.Mismatch));

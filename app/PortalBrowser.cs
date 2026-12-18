@@ -1,5 +1,6 @@
 using Microsoft.Playwright;
 using System.Text.RegularExpressions;
+using System.Threading.Channels;
 
 namespace MTLInvoice;
 
@@ -33,6 +34,12 @@ public sealed class PortalBrowser : IAsyncDisposable
         }).WaitAsync(token);
         try
         {
+            await context.RouteAsync("**/*", async route =>
+            {
+                var ok = Uri.TryCreate(route.Request.Url, UriKind.Absolute, out var url) && approved.Allows(url);
+                if (ok) await route.ContinueAsync();
+                else await route.AbortAsync();
+            });
             return await Download(context, approved).WaitAsync(TimeSpan.FromSeconds(60), token);
         }
         finally
@@ -42,16 +49,16 @@ public sealed class PortalBrowser : IAsyncDisposable
         }
     }
 
-    async Task<byte[]> Download(IBrowserContext context, Portal site)
+    internal async Task<byte[]> Download(IBrowserContext context, Portal site)
     {
-        await context.RouteAsync("**/*", async route =>
+        // MISA can download a preview PDF before, or even after, the XML click.
+        // Listen on popups too, but only consider files from the explicit selection.
+        var downloads = Channel.CreateBounded<IDownload>(16);
+        int armed = site.Name == "MISA" ? 0 : 1;
+        context.Page += (_, p) => p.Download += (_, file) =>
         {
-            var ok = Uri.TryCreate(route.Request.Url, UriKind.Absolute, out var url) && site.Allows(url);
-            if (ok) await route.ContinueAsync();
-            else await route.AbortAsync();
-        });
-        var result = new TaskCompletionSource<IDownload>(TaskCreationOptions.RunContinuationsAsynchronously);
-        context.Page += (_, p) => p.Download += (_, file) => result.TrySetResult(file);
+            if (Volatile.Read(ref armed) == 1) downloads.Writer.TryWrite(file);
+        };
         var page = await context.NewPageAsync();
         page.SetDefaultTimeout(14000);
         Step = $"Truy cập {site.Name}";
@@ -68,7 +75,9 @@ public sealed class PortalBrowser : IAsyncDisposable
                         return await response.BodyAsync();
                     break;
                 case "MISA":
-                    await SelectMisa(page);
+                    var xml = await SelectMisa(page);
+                    Volatile.Write(ref armed, 1);
+                    await xml.ClickAsync();
                     break;
                 case "Bkav":
                     await SelectBkav(page, site);
@@ -88,10 +97,31 @@ public sealed class PortalBrowser : IAsyncDisposable
         // Chromium aborts the document navigation when VNPT replies with an attachment.
         catch (PlaywrightException e) when (site.Name == "VNPT" && (e.Message.Contains("net::ERR_ABORTED") || e.Message.Contains("Download is starting"))) { }
         Step = $"Nhận XML từ {site.Name}";
-        var download = await result.Task.WaitAsync(TimeSpan.FromSeconds(18));
-        var path = await download.PathAsync();
-        if (path == null || new FileInfo(path).Length > Invoice.PackageLimit) throw new InvalidDataException();
-        return await File.ReadAllBytesAsync(path);
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(18));
+        var rejected = false;
+        try
+        {
+            while (true)
+            {
+                var download = await downloads.Reader.ReadAsync(limit.Token);
+                try
+                {
+                    var path = await download.PathAsync().WaitAsync(limit.Token);
+                    if (path == null || new FileInfo(path).Length > Invoice.PackageLimit) throw new InvalidDataException();
+                    var bytes = await File.ReadAllBytesAsync(path, limit.Token);
+                    if (site.Name != "MISA" || Invoice.Unpack(bytes).Count != 0) return bytes;
+                    rejected = true;
+                }
+                catch (Exception e) when (site.Name == "MISA" &&
+                    e is PlaywrightException or IOException or InvalidDataException or NotSupportedException)
+                { rejected = true; }
+            }
+        }
+        catch (OperationCanceledException) when (limit.IsCancellationRequested)
+        {
+            if (rejected) throw new InvalidDataException("MISA không trả về XML hóa đơn đọc được.");
+            throw new TimeoutException();
+        }
     }
 
     static async Task SelectBkav(IPage page, Portal site)
@@ -113,7 +143,7 @@ public sealed class PortalBrowser : IAsyncDisposable
         throw new TimeoutException();
     }
 
-    async Task SelectMisa(IPage page)
+    async Task<ILocator> SelectMisa(IPage page)
     {
         Step = "Tìm nút Tải hóa đơn";
         var menu = page.GetByText(new Regex(@"^Tải (?:hóa|hoá) đơn$", RegexOptions.IgnoreCase))
@@ -125,7 +155,7 @@ public sealed class PortalBrowser : IAsyncDisposable
         try { await xml.WaitForAsync(new() { Timeout = 1800 }); }
         catch (TimeoutException) { await menu.ClickAsync(); }
         await xml.WaitForAsync(new() { Timeout = 6000 });
-        await xml.ClickAsync();
+        return xml;
     }
 
     public async ValueTask DisposeAsync()

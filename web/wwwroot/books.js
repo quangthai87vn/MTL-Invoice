@@ -193,7 +193,23 @@ const books=(()=>{
         money(x.quantity),money(x.price),money(x.amount)]))}</div>
       <div class="sums">${[["Tiền trước thuế",d.net],["Thuế GTGT",d.vat],["Tổng thanh toán",d.gross]].map(([title,v])=>
         `<div class="row spread"><span>${title}</span><strong>${value(v,d.currency)}</strong></div>`).join("")}</div>
+      ${d.confirmedVnd?'<p class="info">Quản trị viên đã xác nhận VND. XML gốc thiếu thẻ DVTTe và được giữ nguyên.</p>':""}
       ${d.arithmeticWarning?'<p class="danger">Tổng thanh toán trên XML khác tiền trước thuế cộng thuế.</p>':""}`;
+  }
+  function currencyReview(d){
+    const v=d.vnd;
+    if(!v)return "";
+    return `<section class="identity">
+      <h3>Kiểm tra đơn vị tiền tệ</h3>
+      <p>${esc(v.seller)} · MST ${esc(v.sellerTax)}</p>
+      <p>Hóa đơn ${esc(v.number)} · ${esc(v.series)} · ${day(v.date)}</p>
+      <p>Trước thuế ${money(v.net)} · Thuế ${money(v.vat)} · Tổng ${money(v.paid)}</p>
+      <p>Tiền bằng chữ trên XML · <strong>${esc(v.amountWords)}</strong></p>
+      <p>Hãy đối chiếu với chứng từ của bên bán. Xác nhận sẽ ghi sổ theo VND và đóng các việc chờ của cùng tệp, giữ nguyên XML.</p>
+      <label>Căn cứ xác nhận VND<textarea id="vndNote" rows="2" maxlength="1000" placeholder="Ghi nguồn đã đối chiếu"></textarea></label>
+      <label class="row"><input type="checkbox" id="vndVerified"> Tôi đã kiểm tra và xác nhận đơn vị là VND</label>
+      ${btn("confirmVnd:"+d.id+":"+d.version,"Ghi nhận hóa đơn bằng VND")}
+      <p class="error" id="vndError" role="alert" hidden></p></section>`;
   }
   async function detail(id){
     const guard=++requestId,path=url()+"/"+id,bill=viewingBills();
@@ -204,6 +220,7 @@ const books=(()=>{
     const content=bill?billBody(d):`<div class="identity"><strong>${esc(d.reason)}</strong>
       ${d.mail?`<p>Người gửi · ${esc(d.mail.sender)}</p><p>Hộp thư · ${esc(d.mail.address)}</p>`:d.source?`<p>Nguồn · ${esc(d.source)}</p>`:""}
       <small>${d.mail?.receivedAt?"Nhận "+date(d.mail.receivedAt):d.createdAt?"Ghi nhận "+date(d.createdAt):"Chưa rõ ngày nhận"}</small></div>
+      ${currencyReview(d)}
       <p>Kiểm tra thư gốc và yêu cầu bên bán bổ sung XML nếu cần. Đóng việc không tự tạo hóa đơn.</p>
       ${d.editable&&d.state==="Open"?`<div class="row wrap">${btn("draft","Đề nghị gửi lại XML","mail")}
         ${d.canRetry?btn("retryMail","Thử lại qua lượt quét","refresh"):""}</div>
@@ -219,6 +236,10 @@ const books=(()=>{
         const y=scrollY;closeBox();await refresh();
         if($("book")){window.scrollTo(0,y);notify("Đã cập nhật.")}
       },true);
+    if(!bill&&d.vnd){
+      const clear=()=>{$("vndError").hidden=true};
+      $("vndNote").oninput=clear;$("vndVerified").onchange=clear;
+    }
     box.classList.add("drawer");box.scrollTop=0;
   }
   async function download(path,name,form){
@@ -295,6 +316,20 @@ const books=(()=>{
       return;
     }
     if(op==="retryMail"){$("retryConfirm").hidden=false;return}
+    if(op==="confirmVnd"&&!viewingBills()){
+      const note=$("vndNote").value.trim(),out=$("vndError"),form=$("edit");
+      if(!note||!$("vndVerified").checked){
+        out.textContent="Ghi căn cứ đối chiếu và đánh dấu xác nhận VND trước khi ghi sổ.";out.hidden=false;return;
+      }
+      const trigger=out.parentElement.querySelector("button");
+      trigger.disabled=true;
+      try{
+        await api(url()+"/"+id+"/confirm-vnd",{version:Number(raw.split(":")[3]),confirm:true,note},"POST",work.signal);
+        if(!form.isConnected)return;
+        closeBox();await refresh();notify("Đã ghi nhận hóa đơn bằng VND. XML gốc được giữ nguyên.");
+      }catch(e){if(out.isConnected){trigger.disabled=false;out.hidden=false;out.textContent=e.message}}
+      return;
+    }
     if(op==="confirmRetry"&&me.systemAdmin){
       const el=$("retryConfirm"),trigger=el.querySelector("button");
       trigger.disabled=true;

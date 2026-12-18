@@ -4,7 +4,7 @@ $ErrorActionPreference='Stop'
 Set-Location -LiteralPath (Split-Path -Parent $PSScriptRoot)
 $files=@(
     'docs/P6-IMPLEMENTATION.md','docs/P6-DEPLOYMENT.md','docs/P6-MIGRATION.md',
-    'docs/P6-TEST-REPORT.md','docs/P6-ROLLBACK.md',
+    'docs/P6-TEST-REPORT.md','docs/P6-ROLLBACK.md','docs/XML-MISA-VND.md',
     '.dockerignore','Dockerfile','compose.yaml',
     'app/Mail.cs','app/Invoice.cs','app/InvoiceFilter.cs','app/InvoiceItems.cs',
     'app/InvoiceWorkbook.cs','app/MailboxWorkbook.cs','app/PortalBrowser.cs',

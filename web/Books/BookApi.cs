@@ -22,6 +22,7 @@ internal static partial class BookApi
         books.MapGet("/review-tasks/{id:guid}", TaskDetail);
         books.MapPatch("/review-tasks/{id:guid}", ReviewMail);
         books.MapPost("/review-tasks/{id:guid}/retry", RetryMail);
+        books.MapPost("/review-tasks/{id:guid}/confirm-vnd", ConfirmVnd);
         books.MapGet("/exports/{id:guid}/file", Download);
         // Generate the file outside the global administration lock. Recheck access on download.
         app.MapPost("/api/v2" + Prefix + "/exports", Export).RequireAuthorization().RequireRateLimiting("signin");
@@ -135,6 +136,8 @@ internal static partial class BookApi
             bill.Buyer,
             bill.BuyerTaxId,
             bill.Currency,
+            confirmedVnd = await db.Documents.AnyAsync(x => x.Id == bill.DocumentId && x.CompanyId == companyId &&
+                x.Parser == ParsedBill.ConfirmedVnd, ct),
             bill.IssueDate,
             bill.Net,
             bill.Vat,

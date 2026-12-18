@@ -47,6 +47,13 @@ if(require.main===module){
   write('.mtl-inbox-old@example.org.json',JSON.stringify(hashes));
   write('unowned.xml',xml({...other,number:'0000222'}));
   write('.mtl-inbox-corrupt@example.org.json','[null]');
+  if(process.argv.includes('--xml')){
+    const vnd=xml({...extra,number:'0005012',series:'1C26MAB',net:100,vat:8,total:108,
+      items:[{code:'A',name:'Hàng thử',qty:1,price:100,amount:100,tax:8}]})
+      .replace('<DVTTe>VND</DVTTe>','').replace('</TToan>','<TgTTTBChu>Một trăm lẻ tám đồng.</TgTTTBChu></TToan>');
+    write('.mtl-inbox-vnd@example.org.json',JSON.stringify([write('vnd.xml',vnd),
+      write('unknown.xml',vnd.replace('0005012','0005013').replace('đồng.','đô la.'))]));
+  }
   if(process.argv.includes('--books')){
     const sample=xml({...extra,number:'0000017',total:3210001}).replace('8%','KCT').replace('8%','0%');
     write('.mtl-inbox-special@example.org.json',JSON.stringify([write('special.xml',sample)]));

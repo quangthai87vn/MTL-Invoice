@@ -1,6 +1,10 @@
 # Disposable Compose projects only. Keep workstation settings and secrets out of Compose.
-param([switch]$P0, [switch]$Demo, [switch]$P1, [switch]$P2, [switch]$P3, [switch]$P4, [switch]$P5, [switch]$P6, [switch]$ApiOnly)
+param([switch]$P0, [switch]$Demo, [switch]$P1, [switch]$P2, [switch]$P3, [switch]$P4, [switch]$P5, [switch]$P6, [switch]$ApiOnly, [switch]$Xml)
 $ErrorActionPreference='Stop'
+if ($Xml) {
+    if ($PSBoundParameters.Count -ne 1) {throw 'Run XML checks separately.'}
+    $P2=$true
+}
 if ($P5) {
     if ($P0 -or $Demo -or $P1 -or $P2 -or $P3 -or $P4 -or $ApiOnly) {throw 'Run the P5 drill separately.'}
     & "$PSScriptRoot/p5.ps1"
@@ -35,6 +39,7 @@ try {
     if ($P3) { $P2=$true }
     if ($P0 -and $P1) {throw 'Run P1 separately from P0.'}
     $env:MTL_TAG=if($P6){'p6-check'}elseif($P4){'p4-check'}elseif($P3){'p3-check'}elseif($P1){'p1-check'}elseif($P2){'p2-check'}else{'check'}
+    if ($Xml) { $env:MTL_TAG='xml-check' }
     $env:MTL_SECURE_COOKIE='false'
     if ($P2 -and ($P1 -or $P0)) {throw 'Run P2 separately.'}
     $env:MTL_TEST_SUITE=if($P2){'p2'}elseif($P0){'p0'}else{'basic'}
@@ -84,7 +89,8 @@ try {
     }
     if($P2){
         Invoke-FixtureCompose exec -T web node /fixture/check.cjs --p0
-        if($P3){Invoke-FixtureCompose exec -T web node /fixture/p2-data.cjs --books}
+        if($Xml){Invoke-FixtureCompose exec -T web node /fixture/p2-data.cjs --xml}
+        elseif($P3){Invoke-FixtureCompose exec -T web node /fixture/p2-data.cjs --books}
         else{Invoke-FixtureCompose exec -T web node /fixture/p2-data.cjs}
         Invoke-FixtureCompose cp web:/tmp/source/. "$root/history"
         Invoke-FixtureCompose exec -T web node /fixture/p2-check.cjs
@@ -95,6 +101,13 @@ try {
         Invoke-FixtureCompose restart web
         Invoke-FixtureCompose up -d --no-build --wait
         Invoke-FixtureCompose exec -T web node /fixture/p2-check.cjs --resume
+        if ($Xml) {
+            Invoke-FixtureCompose exec -T web node /fixture/xml-check.cjs
+            Invoke-FixtureCompose cp web:/tmp/vnd.xlsx "$root/vnd.xlsx"
+            Invoke-FixtureCompose cp web:/tmp/vnd.png "$root/vnd.png"
+            Write-Output "PASS XML review, screenshots and workbook in $root"
+            return
+        }
         if($P3){
             Invoke-FixtureCompose exec -T web node /fixture/p3-check.cjs
             if(!$ApiOnly){

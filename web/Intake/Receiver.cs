@@ -142,10 +142,17 @@ internal sealed class Receiver(InvoiceDb db, Vault vault, Ledger ledger)
         if (m.Portals != "off") await ResolveLinks(owner, m, run, ct);
     }
 
-    static List<byte[]> Unpack(byte[] data)
+    internal static List<byte[]> Unpack(byte[] data, bool portal = false)
     {
         var files = new List<byte[]>();
-        var docs = Invoice.Unpack(data, files.Add);
+        var docs = Invoice.Unpack(data, bytes =>
+        {
+            // Never treat a PDF, an error page, or a non-XML ZIP entry as a
+            // completed portal job. Keep the original attachment review policy.
+            if (!portal || Invoice.ReadXml(bytes)?.DescendantsAndSelf().Any(x =>
+                x.Name.LocalName is "HDon" or "DLHDon" or "Invoice" or "InvoiceData" or "HDonDT") == true)
+                files.Add(bytes);
+        });
         files.AddRange(docs.Select(d => d.Bytes));
         return files;
     }
@@ -177,7 +184,7 @@ internal sealed class Receiver(InvoiceDb db, Vault vault, Ledger ledger)
             try
             {
                 var site = Portal.Identify(vault.Open(owner.Id, m.Id, "link", job.ProtectedUrl));
-                if (site != null && site.Name == job.Provider) files = Unpack(await browser.GetAsync(site, ct));
+                if (site != null && site.Name == job.Provider) files = Unpack(await browser.GetAsync(site, ct), portal: true);
             }
             catch (Exception e) when (e is Microsoft.Playwright.PlaywrightException or IOException or InvalidDataException
                 or TimeoutException or NotSupportedException or InvalidOperationException)
@@ -194,7 +201,8 @@ internal sealed class Receiver(InvoiceDb db, Vault vault, Ledger ledger)
             {
                 job.Finished = job.Attempts >= 3;
                 job.RetryAt = job.Finished ? null : DateTimeOffset.UtcNow.AddMinutes(job.Attempts * 15);
-                task.Reason = job.Finished ? "Chưa lấy được XML sau 3 lần. Kiểm tra thư gốc." : "Chưa lấy được XML. Đã hẹn thử lại.";
+                var provider = job.Provider == "MISA" ? " từ MISA" : "";
+                task.Reason = job.Finished ? $"Chưa lấy được XML{provider} sau 3 lần. Kiểm tra thư gốc." : $"Chưa lấy được XML{provider}. Đã hẹn thử lại.";
             }
             else
             {
@@ -203,6 +211,7 @@ internal sealed class Receiver(InvoiceDb db, Vault vault, Ledger ledger)
                     clean &= await ledger.AddAsync(owner, files[i], Ledger.Key($"{id:N}:{i}"), job.Provider, msg, null, ct) == "Accepted";
                 task.State = "Closed";
                 job.Finished = true;
+                job.RetryAt = null;
                 job.ProtectedUrl = "";
                 if (clean && !await db.ReviewTasks.AnyAsync(t => t.MessageId == msg.Id && t.Id != task.Id && t.State == "Open", ct)
                    && !await (from d in db.Receipts

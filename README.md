@@ -6,6 +6,8 @@ Nhánh `main` dùng P6. Xem [cách tạo và gửi liên kết mời](docs/P6-DE
 
 MTL Invoice thu thập hóa đơn điện tử đầu vào, giữ nguyên tệp XML và xuất Excel theo từng hộp thư nhận. Mỗi tệp có hai sheet **Hóa đơn** và **Hàng hóa**, sắp từ cũ đến mới theo ngày lập trong XML.
 
+Xem [hướng dẫn tải XML từ MISA và xác nhận VND](docs/XML-MISA-VND.md) khi nhận nhầm PDF hoặc khi XML thiếu trường `DVTTe`. Quản trị viên cần đối chiếu từng chứng từ trước khi xác nhận.
+
 | Phiên bản | Cách lấy thư | Hướng dẫn |
 |---|---|---|
 | **Web trên Docker** | Đọc trực tiếp nhiều hộp thư qua IMAP TLS 993, chạy nền trên Ubuntu hoặc Docker Desktop | [Cài đặt, cập nhật và vận hành trên Ubuntu](docs/P6-DEPLOYMENT.md) |

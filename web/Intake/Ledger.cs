@@ -9,8 +9,12 @@ namespace MTLInvoice.Web;
 internal sealed record ParsedBill(string State, string Reason, string BuyerTax, string Template, string Series,
     string Currency, string BusinessKey, ExcelInvoice? Bill, bool Mismatch)
 {
-    // Use the same XML fields, decimal rules and source line order as InvoiceWorkbook.
-    public static ParsedBill Read(byte[] bytes, string expected)
+    public const string ConfirmedVnd = "mtl-2.1-confirmed-vnd";
+    public string? AmountWords { get; init; }
+    public const string MissingCurrency = "XML thiếu đơn vị tiền tệ (DVTTe). Kiểm tra bản gốc và yêu cầu bên bán bổ sung.";
+    // Intake never infers a currency. Only the review flow and replay of an
+    // explicitly confirmed digest may use the narrow VND exception.
+    public static ParsedBill Read(byte[] bytes, string expected, bool confirmedVnd = false)
     {
         var tax = "";
         ParsedBill Hold(string reason, bool isolate = false) => new(isolate ? "Quarantine" : "Review", reason, tax, "", "", "", "", null, false);
@@ -32,13 +36,30 @@ internal sealed record ParsedBill(string State, string Reason, string BuyerTax, 
             var template = Text(head, "KHMSHDon");
             var series = Text(head, "KHHDon");
             var currency = Text(head, "DVTTe").ToUpperInvariant();
+            string? amountWords = null;
+            if (confirmedVnd)
+            {
+                var totals = One(body, "TToan");
+                amountWords = Text(totals, "TgTTTBChu").Normalize();
+                var words = amountWords.ToLowerInvariant();
+                if (words.Length > 512 || blocks[0].Descendants().Any(e => e.Name.LocalName is "DVTTe" or "TGia") ||
+                    !Regex.IsMatch(series, @"\A[CK][0-9]{2}M[A-Z0-9]{2}\z") ||
+                    !Regex.IsMatch(words, @"\A(?:(?:âm|không|một|mốt|hai|ba|bốn|tư|năm|lăm|sáu|bảy|tám|chín|mười|mươi|trăm|ngàn|nghìn|triệu|tỷ|tỉ|lẻ|linh)[\s,]+){1,100}đồng\.?\z") ||
+                    bill?.Net == null || bill.Vat == null || bill.Paid == null || bill.Paid != bill.Net + bill.Vat ||
+                    bill.Items.Any(x => x.Amount == null) || bill.Items.Sum(x => x.Amount) != bill.Net)
+                    return Hold(MissingCurrency);
+                currency = "VND";
+            }
+            else if (currency.Length == 0) return Hold(MissingCurrency);
+            else if (!Regex.IsMatch(currency, @"\A[A-Z]{3}\z"))
+                return Hold("Mã tiền tệ DVTTe không hợp lệ. Yêu cầu bên bán cung cấp lại XML.");
             if (bill == null || bill.BuyerTax != expected || bill.SellerTax == "" || template == "" || series == "" ||
-               !Regex.IsMatch(currency, @"\A[A-Z]{3}\z") || bill.Total == null ||
+               bill.Total == null ||
                bill.Items.Length == 0 || bill.Number.Length > 128 || bill.SellerTax.Length > 32 || series.Length > 64 || template.Length > 32)
                 return Hold("Thiếu hoặc sai ngày lập, mã hóa đơn, tiền tệ, số tiền hoặc dòng hàng.");
             var key = Mail.Hash(JsonSerializer.SerializeToUtf8Bytes(new[] { bill.SellerTax, template, series.ToUpperInvariant(), bill.Number }));
             var mismatch = bill.Paid != null && bill.Net != null && bill.Vat != null && bill.Paid != bill.Net + bill.Vat;
-            return new("Accepted", "", tax, template, series, currency, key, bill, mismatch);
+            return new("Accepted", "", tax, template, series, currency, key, bill, mismatch) { AmountWords = amountWords };
         }
         catch (InvalidOperationException) { return Hold("Nhiều trường xác định hóa đơn hoặc người mua.", true); }
         catch (Exception e) when (e is OverflowException or FormatException or System.Xml.XmlException or ArgumentException)
@@ -131,7 +152,7 @@ internal sealed class Ledger(InvoiceDb db, Vault vault)
                 Size = bytes.Length,
                 State = parsed.State,
                 BuyerTax = parsed.BuyerTax,
-                Parser = "mtl-2.0",
+                Parser = "mtl-2.1",
                 CreatedAt = DateTimeOffset.UtcNow
             };
             db.Documents.Add(doc);
@@ -186,7 +207,7 @@ internal sealed class Ledger(InvoiceDb db, Vault vault)
             State = "Open"
         });
 
-    async Task SaveBillAsync(Document doc, ParsedBill parsed, CancellationToken ct)
+    internal async Task<LedgerInvoice> SaveBillAsync(Document doc, ParsedBill parsed, CancellationToken ct)
     {
         var b = parsed.Bill!;
         var peers = await db.Invoices.Where(x => x.CompanyId == doc.CompanyId && x.BusinessKey == parsed.BusinessKey).ToListAsync(ct);
@@ -233,5 +254,6 @@ internal sealed class Ledger(InvoiceDb db, Vault vault)
             VatRate = x.Tax,
             Discount = x.Discount
         }));
+        return invoice;
     }
 }
