@@ -30,6 +30,17 @@
 - Mười tệp trong bốn mốc trước, sau, phục hồi, quay lui được đối chiếu với dữ liệu mong đợi. Từng ô và công thức của các cặp sau–phục hồi và trước–quay lui khớp. Kiểm tra SHA-256 kho XML và khóa, thông tin IMAP sau khôi phục, dừng cả hai lịch qua khởi động lại và từ chối phiên cũ.
 - Hồi quy P3/P4 kiểm tra tải toàn bộ kết quả từ trang hai, 25/25/1, tách VND và USD, thuế KCT và 0%, báo cáo hết hạn, hai bộ lọc trên trang 300/500. Kết quả thực đo cục bộ trung vị khoảng 75 ms theo MST bên bán và 121 ms theo hàng hóa. Đây là lần chạy thử, không phải cam kết thời gian đáp ứng máy chủ.
 
+## Kiểm thử liên kết mời trên Docker cục bộ
+
+Đã chạy lại bộ P1 và P6 bằng dữ liệu giả lập. Trình duyệt Chromium kiểm tra các trường hợp sau trong `integration/p6-browser.cjs`.
+
+- Mời nhân viên theo công ty và mời Admin toàn hệ thống, sao chép liên kết, đặt mật khẩu, đăng nhập lần đầu và thiết lập MFA cho Admin. Kiểm tra chiều rộng 320 px khi hiển thị liên kết.
+- Mở lời mời đang chờ được tạo theo quy trình cũ, cấp liên kết với MFA, kiểm tra thông báo khi dán nhầm ID, dán đúng liên kết và xác nhận tài khoản được phân công đúng công ty.
+- Mở khi đang đăng nhập nhầm người. Người đã có tài khoản đăng nhập để nhận thêm công ty rồi đăng nhập lại.
+- Từ chối cấp khi thiếu quyền, sai công ty, thiếu xác thực hoặc danh sách đã cũ. Từ chối nhận bằng email khác, mã đã dùng, bị hủy hoặc bị thay thế. Xác nhận hạn gốc được giữ và mã không xuất hiện trong danh sách, nhật ký được kiểm tra hay bộ nhớ lưu trữ web.
+
+Bài kiểm tra hai quản trị viên khóa nhau đồng thời sắp xếp bản sao kết quả HTTP để giữ lại thứ tự hai yêu cầu khi đối chiếu tài khoản bị khóa.
+
 ## Hình ảnh từ ứng dụng chạy thật
 
 [Admin](images/p6/a-accounts-light-1440.png) · [Super Admin](images/p6/root-accounts-light-1440.png) · [Di động](images/p6/a-accounts-dark-390.png) · [Bảo vệ tài khoản](images/p6/protected.png) · [Hồ sơ](images/p6/wizard.png) · [Hộp thư](images/p6/wizard-mailbox.png) · [Nhân viên](images/p6/wizard-staff.png) · [IMAP](images/p6/a-mailboxes-dark-390.png) · [Nhật ký](images/p6/root-log-dark-1440.png) · [Hóa đơn](images/p6/a-invoices-light-1440.png)
@@ -57,4 +68,4 @@ Lệnh build trên dùng thư mục đã restore. Với checkout mới, chạy `
 
 - Đã sửa nhãn phạm vi sau đổi độ rộng. Các bài P1/P3/P4 yêu cầu 401 ngay khi thu hồi phiên, sau đăng nhập lại mới kiểm tra 404 ngoài công ty. Bài tìm kiếm khóa tài khoản dùng email đầy đủ do từ khóa Viewer nay tìm cả vai trò.
 - Lượt thử ban đầu ghi nhận một yêu cầu MFA trả 401 và một lần kết nối PostgreSQL hết thời gian khi chạy song song. Các lượt đầy đủ sau đó đạt. Chưa tái hiện được hai lỗi gián đoạn này. Kiểm thử cạnh tranh đặt ở cửa sổ giới hạn đăng nhập mới sau khi khởi động lại Web thử, giữ giới hạn 30 yêu cầu/phút của ứng dụng.
-- Chưa có dịch vụ gửi lời mời hoặc cảnh báo qua email. Cấp mã một lần qua CLI. Chưa kiểm tra tải thực tế ở Ubuntu, TLS của proxy hay dịch vụ IMAP bên ngoài. Cần duyệt riêng việc cấp rộng quyền và kế hoạch cắt chuyển trước khi đưa vào vận hành.
+- Chưa có dịch vụ gửi lời mời hoặc cảnh báo qua email. Quản trị viên sao chép liên kết dùng một lần và gửi riêng cho người nhận. Chưa kiểm tra tải thực tế ở Ubuntu, TLS của proxy hay dịch vụ IMAP bên ngoài. Cần duyệt riêng việc cấp rộng quyền và kế hoạch cắt chuyển trước khi đưa vào vận hành.

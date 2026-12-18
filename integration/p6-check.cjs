@@ -191,7 +191,7 @@ async function race(){
   const current=(await login("c")).request;
   const first=await locate(b,email("b")),second=await locate(b,email("c"));
   const results=await Promise.all([modify(b,second,"disable",[200,401]),modify(current,first,"disable",[200,401])]);
-  assert.deepEqual(results.sort(),[200,401]);
+  assert.deepEqual([...results].sort(),[200,401]);
   const disabled=await locate(s,results[0]===200?email("c"):email("b"));
   assert(disabled.disabled);
   await modify(s,disabled,"enable");

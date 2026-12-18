@@ -2,7 +2,6 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Identity;
-using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
 
 namespace MTLInvoice.Web;
@@ -22,7 +21,9 @@ internal sealed class CompanyInfo
     public string? CreatedBy { get; init; }
     public string? UpdatedBy { get; init; }
 }
-internal sealed record InviteForm(string Email, string Role);
+internal sealed record InviteForm(string Email, string Role, bool IssueLink = false);
+internal sealed record InviteLink(DateTimeOffset? PreviousIssuedAt);
+internal sealed record InvitePreview(string Token);
 internal sealed record AcceptForm(string Token, string Email, string? FullName, string? Password);
 internal sealed record Assignment(string Role, int Version);
 
@@ -30,6 +31,7 @@ internal static partial class Organizations
 {
     public static void MapOrganizations(this RouteGroupBuilder v2)
     {
+        v2.MapPost("/invitations/preview", Preview).RequireRateLimiting("signin");
         v2.MapPost("/invitations/accept", Accept).RequireRateLimiting("signin");
         var companies = v2.MapGroup("/companies").RequireAuthorization();
         companies.MapGet("", async (HttpContext c, InvoiceDb db, string? q, int? page, int? pageSize) =>
@@ -74,11 +76,13 @@ internal static partial class Organizations
             }), page, pageSize);
         });
         group.MapPost("/invitations", Invite).RequireRateLimiting("signin");
+        group.MapPost("/invitations/{id:guid}/link", (Guid companyId, Guid id, InviteLink request, HttpContext c, InvoiceDb db) =>
+            IssueLink(id, companyId, request, c, db)).RequireRateLimiting("signin");
         group.MapGet("/invitations", async (Guid companyId, HttpContext c, InvoiceDb db, int? page) =>
         {
             if (await Denied(c, db, companyId) is IResult denial) return denial;
             return await Page(db.Invitations.Where(i => i.CompanyId == companyId && i.Closed == null && i.Expires > DateTimeOffset.UtcNow)
-                .OrderByDescending(i => i.Expires).Select(i => new { i.Id, i.Email, i.Role, i.Expires }), page);
+                .OrderByDescending(i => i.Expires).Select(i => new { i.Id, i.Email, i.Role, i.DeliveredAt, i.Expires }), page);
         });
         group.MapDelete("/invitations/{id:guid}", async (Guid companyId, Guid id, HttpContext c, InvoiceDb db) =>
         {
@@ -232,7 +236,7 @@ internal static partial class Organizations
         return Results.Ok();
     }
 
-    static string Digest(string token) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(token)));
+    internal static string Digest(string token) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(token)));
 
     static async Task<IResult> Invite(Guid companyId, HttpContext c, InvoiceDb db, InviteForm form)
     {
@@ -264,25 +268,72 @@ internal static partial class Organizations
         db.Invitations.Add(invitation);
         c.Target(invitation.Id);
         c.Items["operation"] = form.Role;
-        return Results.Ok(new { invitation.Id, invitation.Expires });
+        return Governance.Receipt(invitation, form.IssueLink);
+    }
+
+    static async Task<Person?> Issuer(Invitation i, InvoiceDb db)
+    {
+        var issuer = await db.Users.FindAsync(i.IssuerId);
+        if (issuer == null || issuer.Disabled || issuer.LockoutEnd > DateTimeOffset.UtcNow || !issuer.TwoFactorEnabled) return null;
+        if (i.CompanyId == null)
+            return issuer.IsSystemAdmin && i.Role is (Roles.Admin or Roles.None) && i.Name != null ? issuer : null;
+        if (!Roles.CanAssign(issuer, i.Role) || !issuer.IsSystemAdmin &&
+            !await db.Members.AnyAsync(m => m.UserId == issuer.Id && m.CompanyId == i.CompanyId && m.RevokedAt == null && m.Role == Roles.Admin))
+            return null;
+        return issuer;
+    }
+
+    internal static async Task<IResult> IssueLink(Guid id, Guid? companyId, InviteLink request, HttpContext c, InvoiceDb db)
+    {
+        if (companyId is Guid scope)
+        {
+            if (await Denied(c, db, scope) is IResult denial) return denial;
+        }
+        else if (!c.Actor().IsSystemAdmin) return Results.StatusCode(403);
+        if (!await Governance.Confirm(c)) return Results.StatusCode(403);
+        var i = await db.Invitations.SingleOrDefaultAsync(x => x.Id == id && (companyId == null || x.CompanyId == companyId)
+            && x.Closed == null && x.Expires > DateTimeOffset.UtcNow);
+        if (i == null) return Results.NotFound();
+        c.Target(id);
+        if (i.CompanyId is Guid company) c.Scope(company);
+        if (i.DeliveredAt != request.PreviousIssuedAt)
+            return Results.Conflict("Liên kết đã thay đổi. Hãy tải lại danh sách trước khi tiếp tục.");
+        if (await Issuer(i, db) == null ||
+            await db.Users.AnyAsync(u => u.Email == i.Email && (u.Disabled || u.SystemRole != Roles.None || i.CompanyId == null)))
+            return Results.StatusCode(403);
+        return Governance.Receipt(i, true);
+    }
+
+    static async Task<Invitation?> OpenInvitation(string? token, InvoiceDb db)
+    {
+        if (token is not { Length: 43 }) return null;
+        var digest = Digest(token);
+        return await db.Invitations.SingleOrDefaultAsync(i => i.Digest == digest && i.DeliveredAt != null &&
+            i.Closed == null && i.Expires > DateTimeOffset.UtcNow);
+    }
+
+    // Never return the invitee's email, name or grants to the public form.
+    static async Task<IResult> Preview(InvitePreview form, HttpContext c, InvoiceDb db)
+    {
+        var i = await OpenInvitation(form.Token, db);
+        var error = Results.BadRequest("Liên kết không hợp lệ, đã hết hạn, đã dùng hoặc đã được thay thế. Hãy xin liên kết mới từ quản trị viên.");
+        if (i == null || await Issuer(i, db) == null) return error;
+        var user = await db.Users.SingleOrDefaultAsync(u => u.Email == i.Email);
+        if (user != null && (user.Disabled || user.IsSystemAdmin || i.CompanyId == null)) return error;
+        return Results.Ok(new { existing = user != null, needsName = i.CompanyId != null && user == null,
+            matches = user != null && (c.Items[typeof(Person)] as Person)?.Id == user.Id });
     }
 
     static async Task<IResult> Accept(AcceptForm form, HttpContext c, InvoiceDb db, UserManager<Person> users)
     {
         var email = Accounts.Email(form.Email);
-        var error = Results.BadRequest("Lời mời không hợp lệ hoặc đã hết hạn. Nếu đã có tài khoản, hãy đăng nhập đúng email trước.");
-        if (form.Token is not { Length: 43 } || email == "") return error;
-        var digest = Digest(form.Token);
-        var i = await db.Invitations.SingleOrDefaultAsync(x => x.Digest == digest && x.Email == email &&
-            x.Closed == null && x.Expires > DateTimeOffset.UtcNow);
-        if (i == null) return error;
-        var issuer = await db.Users.FindAsync(i.IssuerId);
-        if (issuer == null || issuer.Disabled || issuer.LockoutEnd > DateTimeOffset.UtcNow || !issuer.TwoFactorEnabled) return error;
+        var error = Results.BadRequest("Kiểm tra đúng email được mời và dùng liên kết mới nhất còn hiệu lực.");
+        var i = await OpenInvitation(form.Token, db);
+        if (i == null || email == "" || i.Email != email) return error;
+        var issuer = await Issuer(i, db);
+        if (issuer == null) return error;
         if (i.CompanyId == null)
             return await Governance.Accept(i, issuer, form, c, db, users, error);
-        if (!Roles.CanAssign(issuer, i.Role) || !issuer.IsSystemAdmin &&
-            !await db.Members.AnyAsync(m => m.UserId == issuer.Id && m.CompanyId == i.CompanyId && m.RevokedAt == null && m.Role == Roles.Admin))
-            return error;
         var user = await users.FindByEmailAsync(email);
         if (user == null)
         {

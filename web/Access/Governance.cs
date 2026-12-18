@@ -1,5 +1,4 @@
 using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.WebUtilities;
@@ -8,7 +7,7 @@ using Microsoft.EntityFrameworkCore;
 namespace MTLInvoice.Web;
 
 internal sealed record StaffGrant(Guid CompanyId, string Role);
-internal sealed record NewOffer(string Name, string Email, string Role, StaffGrant[]? Grants);
+internal sealed record NewOffer(string Name, string Email, string Role, StaffGrant[]? Grants, bool IssueLink = false);
 internal sealed record AccountChange(string Operation, int Version, StaffGrant[]? Grants);
 
 internal static class Governance
@@ -52,6 +51,8 @@ internal static class Governance
         group.MapGet("/users", List);
         group.MapPost("/users/{userId:guid}", Manage).RequireRateLimiting("signin");
         group.MapPost("/offers", Invite).RequireRateLimiting("signin");
+        group.MapPost("/offers/{id:guid}/link", (Guid id, InviteLink request, HttpContext c, InvoiceDb db) =>
+            Organizations.IssueLink(id, null, request, c, db)).RequireRateLimiting("signin");
         group.MapGet("/offers", async (HttpContext c, InvoiceDb db, int? page) =>
         {
             if (!c.Actor().IsSystemAdmin) return Deny();
@@ -109,6 +110,19 @@ internal static class Governance
     }
 
     internal static string Pending() => Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
+    // The raw secret exists only in this response or in the operator's CLI output.
+    static string IssueCode(Invitation invite)
+    {
+        var token = WebEncoders.Base64UrlEncode(RandomNumberGenerator.GetBytes(32));
+        invite.Digest = Organizations.Digest(token);
+        invite.DeliveredAt = DateTimeOffset.UtcNow;
+        return token;
+    }
+
+    internal static IResult Receipt(Invitation invite, bool issueLink) => issueLink
+        ? Results.Ok(new { invite.Id, invite.Expires, invite.Email, token = IssueCode(invite) })
+        : Results.Ok(new { invite.Id, invite.Expires });
+
     static async Task<bool> Valid(InvoiceDb db, StaffGrant[] grants)
     {
         if (grants.Any(x => x == null || x.Role is not (Roles.Accountant or Roles.Viewer))) return false;
@@ -129,13 +143,13 @@ internal static class Governance
         if (await db.Users.AnyAsync(u => u.Email == email)) return Results.Conflict("Email đã có tài khoản.");
         if (!await Confirm(c)) return Deny();
         if (await db.Invitations.AnyAsync(x => x.Email == email && x.Closed == null && x.Expires > DateTimeOffset.UtcNow))
-            return Results.Conflict("Còn lời mời đang chờ. Hãy hủy trước khi mời lại.");
+            return Results.Conflict("Email này đã được mời. Vào Người dùng → Lời mời để tạo liên kết.");
         var invite = new Invitation { Email = email, Name = name, IssuerId = actor.Id, Role = input.Role,
             Expires = DateTimeOffset.UtcNow.AddHours(48), Grants = JsonSerializer.Serialize(grants), Digest = Pending() };
         db.Invitations.Add(invite);
         c.Target(invite.Id);
         c.Items["after"] = input.Role + " · " + email;
-        return Results.Ok(new {invite.Id, invite.Expires});
+        return Receipt(invite, input.IssueLink);
     }
 
     public static async Task<IResult> Accept(Invitation i, Person issuer, AcceptForm form, HttpContext c, InvoiceDb db,
@@ -232,7 +246,7 @@ internal static class Governance
         return Results.Ok();
     }
 
-    // Operator-only, via standard input. No invitation secret is sent to the admin browser.
+    // The CLI can claim invitations created without issuing a link.
     public static async Task<int> Command(InvoiceDb db, string command, IServiceProvider services)
     {
         var input = command == "--admin-preview" ? "" : Console.ReadLine()?.Trim() ?? "";
@@ -244,9 +258,7 @@ internal static class Governance
             var invite = await db.Invitations.SingleOrDefaultAsync(i => i.Id == id && i.DeliveredAt == null &&
                 i.Closed == null && i.Expires > DateTimeOffset.UtcNow);
             if (invite == null) return 3;
-            var token = WebEncoders.Base64UrlEncode(RandomNumberGenerator.GetBytes(32));
-            invite.Digest = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(token)));
-            invite.DeliveredAt = DateTimeOffset.UtcNow;
+            var token = IssueCode(invite);
             db.Events.Add(new AuditEvent { TargetId = invite.Id, Action = command, Result = 200 });
             await db.SaveChangesAsync();
             await tx.CommitAsync();

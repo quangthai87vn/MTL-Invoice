@@ -1,17 +1,26 @@
 # MTL Invoice
 
-**P6 · Bản kiểm thử cục bộ** — [Quản trị và phân quyền](docs/P6-IMPLEMENTATION.md) · [Kết quả kiểm thử](docs/P6-TEST-REPORT.md) · [Docker và Ubuntu](docs/P6-DEPLOYMENT.md) · [Chuyển quyền P5](docs/P6-MIGRATION.md) · [Sao lưu và quay lui](docs/P6-ROLLBACK.md)
+**P6 · Quản trị hệ thống và lời mời dùng một lần** — [Quản trị và phân quyền](docs/P6-IMPLEMENTATION.md) · [Kết quả kiểm thử](docs/P6-TEST-REPORT.md) · [Docker và Ubuntu](docs/P6-DEPLOYMENT.md) · [Chuyển quyền P5](docs/P6-MIGRATION.md) · [Sao lưu và quay lui](docs/P6-ROLLBACK.md)
 
-Các hướng dẫn P0–P5 bên dưới mô tả các phiên bản trước. Với nhánh này, dùng bộ tài liệu P6 để cập nhật và quản trị tài khoản.
+Nhánh `main` dùng P6. Xem [cách tạo và gửi liên kết mời](docs/P6-DEPLOYMENT.md#chuyển-lời-mời). Khi nâng từ P5, cần sao lưu trước khi chuyển phiên bản. Người dùng phải đăng nhập lại. Admin công ty giữ phạm vi cũ cho đến khi được duyệt chuyển quyền riêng.
 
 MTL Invoice thu thập hóa đơn điện tử đầu vào, giữ nguyên tệp XML và xuất Excel theo từng hộp thư nhận. Mỗi tệp có hai sheet **Hóa đơn** và **Hàng hóa**, sắp từ cũ đến mới theo ngày lập trong XML.
 
 | Phiên bản | Cách lấy thư | Hướng dẫn |
 |---|---|---|
-| **Web trên Docker** | Đọc trực tiếp nhiều hộp thư qua IMAP TLS 993, chạy nền trên Ubuntu hoặc Docker Desktop | [Cài đặt, cập nhật và vận hành trên Ubuntu](docs/UBUNTU.md) |
+| **Web trên Docker** | Đọc trực tiếp nhiều hộp thư qua IMAP TLS 993, chạy nền trên Ubuntu hoặc Docker Desktop | [Cài đặt, cập nhật và vận hành trên Ubuntu](docs/P6-DEPLOYMENT.md) |
 | **Windows 1.5** | Đọc thư đã đồng bộ trong Thunderbird trên Windows x64 | [Vận hành trên Windows](docs/VAN-HANH.md) |
 
-## Web đa doanh nghiệp P0–P5
+## Kiểm thử P6 trên Docker Desktop
+
+```powershell
+.\integration\test.ps1 -P6
+.\integration\p5.ps1 -P6
+```
+
+Xem [điều kiện kiểm thử và cách chạy lại](docs/P6-TEST-REPORT.md#chạy-lại).
+
+## Tài liệu các bản trước P0–P5
 
 **Máy chủ Ubuntu có Docker** · [Cài mới từ GitHub](docs/UBUNTU.md#cai-moi) · [Chuyển kho trước P1](docs/UBUNTU.md#kho-cu) · [Sao lưu](docs/UBUNTU.md#sao-luu) · [Cập nhật](docs/UBUNTU.md#cap-nhat) · [Phục hồi](docs/UBUNTU.md#phuc-hoi)
 
@@ -19,7 +28,7 @@ MTL Invoice thu thập hóa đơn điện tử đầu vào, giữ nguyên tệp 
 
 [Báo cáo P0](docs/P0.md) và [bảng đối chiếu dữ liệu](docs/P0-DU-LIEU.md) mô tả mốc trước khi chuyển đổi.
 
-Xem [nghiệm thu và thí điểm một công ty P5](docs/P5.md), [giao diện và kiểm thử P4](docs/P4.md), [sổ hóa đơn, đối soát và xuất Excel P3](docs/P3.md), [đồng bộ và nhập lịch sử P2](docs/P2.md), [tài khoản P1](docs/P1.md) và [Docker](docs/DOCKER.md). Sổ mới tách theo công ty, kiểm tra MST bên mua và giữ XML gốc. Chỉ Super Admin được cấu hình IMAP, duyệt nguồn cũ và truy cập **Kho hóa đơn chung**. Windows và kho chung vẫn dùng bộ xuất Excel hiện hữu. P3 xuất toàn bộ kết quả lọc, toàn công ty hoặc từng hộp thư đúng quyền, tách tệp theo tiền tệ. Chưa triển khai production.
+Xem [nghiệm thu và thí điểm một công ty P5](docs/P5.md), [giao diện và kiểm thử P4](docs/P4.md), [sổ hóa đơn, đối soát và xuất Excel P3](docs/P3.md), [đồng bộ và nhập lịch sử P2](docs/P2.md), [tài khoản P1](docs/P1.md) và [Docker](docs/DOCKER.md). Sổ mới tách theo công ty, kiểm tra MST bên mua và giữ XML gốc. Chỉ Super Admin được cấu hình IMAP, duyệt nguồn cũ và truy cập **Kho hóa đơn chung**. Windows và kho chung vẫn dùng bộ xuất Excel hiện hữu. P3 xuất toàn bộ kết quả lọc, toàn công ty hoặc từng hộp thư đúng quyền, tách tệp theo tiền tệ.
 
 Để kiểm thử trên Docker Desktop tại Windows với dữ liệu giả, chạy từng lệnh từ thư mục repo.
 

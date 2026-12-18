@@ -26,11 +26,44 @@ const governance=(()=>{
   function changes(r){
     return (r.before||r.after?`<small>${esc(r.before||"—")} → ${esc(r.after||"—")}</small>`:"")+(r.reason?`<small>${esc(r.reason)}</small>`:"");
   }
-  function offer(r){
-    return [`<b>${esc(r.email)}</b><small>${esc(r.id)}</small>`,roles[r.role]||"Nhân viên",badge(r.deliveredAt?"Đã lấy mã":"Chờ giao mã","pending"),date(r.expires),button("p6:cancel:"+r.id,"Hủy lời mời","","link")];
+  const linkLabel=r=>r.deliveredAt?"Tạo lại liên kết":"Tạo liên kết";
+  function offer(r,scoped=false){
+    const actions=button("p6:link:"+r.id,linkLabel(r),"","link")+
+      button((scoped?"cancel:":"p6:cancel:")+r.id,"Hủy lời mời","","link danger");
+    return [`<b>${esc(r.email)}</b>`,roles[r.role]||"Nhân viên",badge(r.deliveredAt?"Đã cấp liên kết":"Chưa cấp liên kết","pending"),date(r.expires),
+      `<div class="row">${actions}</div>`];
   }
-  function receipt(r){
-    dialog("Đã tạo lời mời",`<p>Hiệu lực đến ${date(r.expires)}. Quản trị viên máy chủ dùng lệnh <code>--take-invite</code> với ID bên dưới để lấy mã một lần và chuyển riêng cho người nhận. Chưa gửi email tự động.</p><label>ID lời mời<input readonly value="${esc(r.id)}"></label>`+button("close","Đã hiểu","","primary"));
+  function receipt(r,title="Đã tạo lời mời"){
+    if(!/^[A-Za-z0-9_-]{43}$/.test(r.token||""))throw Error("Chưa có liên kết. Hãy kiểm tra mục Lời mời và phiên bản máy chủ.");
+    const url=location.origin+"/#invite="+r.token;
+    const local=["localhost","127.0.0.1","[::1]"].includes(location.hostname);
+    dialog(title,`<p>Gửi riêng liên kết này cho <strong>${esc(r.email)}</strong>. Hệ thống chưa gửi email tự động.</p>
+      <label>Liên kết nhận lời mời<input id="invitationLink" readonly autocomplete="off" spellcheck="false" value="${esc(url)}"></label>
+      <p>Dùng một lần, hết hạn lúc ${date(r.expires)}. Hãy sao chép trước khi đóng cửa sổ này.</p>
+      ${local?'<p class="info">Liên kết chỉ mở được trên máy này. Hãy dùng cửa sổ ẩn danh để thử với tài khoản mới.</p>':""}
+      <p role="status" id="copyStatus"></p><div class="row inviteButtons">${button("close","Đóng")}${button("p6:copy","Sao chép liên kết","","primary")}</div>`);
+    $("invitationLink").onclick=e=>e.target.select();
+  }
+  async function copyLink(){
+    const field=$("invitationLink"),status=$("copyStatus");
+    field.focus();field.select();
+    try{
+      await navigator.clipboard.writeText(field.value);
+      status.textContent="Đã sao chép liên kết.";
+    }catch{
+      status.textContent="Đã chọn liên kết. Nhấn Ctrl+C hoặc chọn Sao chép trên thiết bị của bạn.";
+    }
+  }
+  function issueLink(r){
+    const path=view==="offers"?"/admin/offers":scope()+"/invitations";
+    dialog(linkLabel(r),`<p>Người nhận <strong>${esc(r.email)}</strong></p>
+      <p>${r.deliveredAt?"Liên kết cũ sẽ hết hiệu lực ngay. ":""}Hạn nhận lời mời vẫn là ${date(r.expires)}.</p>`+proof("onboard"),
+      linkLabel(r),async (_,form)=>{
+        const result=await api(path+"/"+r.id+"/link",{previousIssuedAt:r.deliveredAt});
+        if(!form.isConnected)return;
+        receipt(result,"Liên kết nhận lời mời");
+        await list();
+      });
   }
   function assignments(grants=[]){
     return `<div id="grantList"><strong>Phân công theo công ty</strong>${me.companies.map(c=>optionsField("co-"+c.id,esc(c.shortName+" · "+c.taxId),{"":"Không phân công",Accountant:roles.Accountant,Viewer:roles.Viewer},grants.find(g=>g.companyId===c.id)?.role)).join("")||"<p>Chưa có công ty.</p>"}</div>`;
@@ -42,11 +75,11 @@ const governance=(()=>{
     dialog("Thêm người dùng",field("name","Họ tên","","maxlength=100")+field("email","Email đăng nhập","","type=email maxlength=254")+
       optionsField("role","Loại tài khoản",{None:"Nhân viên",Admin:"Admin · Toàn hệ thống"},company?"None":"Admin")+
       assignments()+'<p class="info" id="allAccess">Admin quản lý mọi công ty hiện tại và tương lai, kể cả tài khoản Admin khác. Yêu cầu xác thực hai bước.</p>'+proof("onboard"),
-      "Tạo lời mời",async d=>{
+      "Tạo lời mời",async (d,form)=>{
         const grants=d.role==="Admin"?[]:selected(d);
         if(d.role==="None"&&!grants.length)throw Error("Hãy chọn công ty và vai trò.");
-        const result=await api("/admin/offers",{name:d.name,email:d.email,role:d.role,grants});
-        receipt(result);
+        const result=await api("/admin/offers",{name:d.name,email:d.email,role:d.role,grants,issueLink:true});
+        if(form.isConnected)receipt(result);
       });
     const selector=$("edit").elements.role;
     selector.onchange=()=>{$("grantList").hidden=selector.value==="Admin";$("allAccess").hidden=selector.value!=="Admin"};
@@ -103,6 +136,8 @@ const governance=(()=>{
     switch(cmd){
       case "tab":governance.tab=id;page=1;return list();
       case "new":return inviteUser();
+      case "copy":return copyLink();
+      case "link":return issueLink(r);
       case "view":return detail(r);
       case "change":return modify(r,operation);
       case "audit":await show("log");return workspace.action("ws:by:"+id);

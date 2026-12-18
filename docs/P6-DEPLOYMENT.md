@@ -1,6 +1,6 @@
 # P6 · Cài đặt và cập nhật Docker trên Ubuntu
 
-Đây là hướng dẫn cho đợt triển khai được phê duyệt sau nghiệm thu. Bản P6 hiện được kiểm tra trên máy phát triển. Việc chuyển tên miền, cấu hình proxy, kết nối email thật và chạy trên máy chủ nằm ngoài đợt này.
+Nhánh `main` dùng P6. Chỉ nâng tại chỗ từ bộ cài P5 đã dùng PostgreSQL và tài khoản cá nhân. Nếu đang dùng bản có mật khẩu Web chung, hãy dựng riêng bộ cài mới và đối chiếu dữ liệu theo [hướng dẫn chuyển kho cũ](UBUNTU.md#kho-cu).
 
 ## Docker Desktop thử tại máy phát triển
 
@@ -69,13 +69,37 @@ docker compose ps
 docker compose logs --tail 60 web
 ```
 
+### Nhận bản phát hành bằng Git
+
+Với checkout Git sạch đã chạy P5, thay bước giải nén bằng các lệnh dưới đây. Chạy trong thư mục hiện tại sau khi sao lưu. Lệnh fetch chỉ rõ ref để dùng được cả với bản clone riêng nhánh P5. Kiểm tra SHA của `origin/main` trước khi chuyển. Nếu lịch sử phân nhánh hoặc có tệp đã sửa, dừng để đối chiếu.
+
+```bash
+git status --short
+git fetch --no-tags origin refs/heads/main:refs/remotes/origin/main
+git log -1 --oneline origin/main
+git merge-base --is-ancestor HEAD origin/main
+```
+
+Khi mã đã được duyệt và lệnh cuối thành công, chạy `git switch -c main --no-track origin/main` nếu chưa có nhánh `main` tại máy. Nếu đã có, chạy `git switch main && git merge --ff-only origin/main`. Kiểm tra `git rev-parse HEAD` khớp mã đã duyệt. Giữ nguyên tên dự án, cấu hình proxy và các volume. Nếu đang đặt `MTL_TAG` theo phiên bản, dùng thẻ mới riêng cho P6. Chạy `docker compose config --services`, `sh deploy/update.sh` và kiểm tra `docker compose ps`.
+
+### Kiểm tra sau nâng cấp
+
 Xác minh số liệu theo [tài liệu migration](P6-MIGRATION.md) trước khi chuyển quyền cũ. Kiểm tra đăng nhập mới, MFA, quyền nhân viên, tải XML, xuất báo cáo, nhật ký và lịch quét. Chỉ cho một bộ dịch vụ xử lý mỗi hộp thư.
 
 Khi dùng proxy HTTPS, đặt `MTL_SECURE_COOKIE=true` và `MTL_TRUSTED_PROXY` là đúng IP nguồn Web nhìn thấy. Proxy phải ghi đè `X-Forwarded-Proto`. Mặc định cổng chỉ lắng nghe loopback. Proxy ở máy khác cần đường mạng riêng đã kiểm soát tới Web. Giữ giới hạn nguồn và cổng hiện hành, không công khai PostgreSQL. Kiểm tra qua HTTPS bằng đăng nhập thật trong đợt vận hành. Healthcheck riêng lẻ chưa xác nhận đường đi qua proxy.
 
 ## Chuyển lời mời
 
-Trong **Người dùng → Thêm người dùng**, xác nhận vai trò và MFA. Sao chép ID từ hộp thoại hoặc **Lời mời**. Trên Ubuntu thay ID bên dưới. Trên máy thử Windows dùng lệnh PowerShell tương ứng sau khi khai báo `$cfg` ở trên.
+1. Vào **Người dùng → Thêm người dùng**, nhập tên, email và quyền. Xác nhận bằng mã sáu số của quản trị viên, rồi chọn **Tạo lời mời**. Tài khoản sẽ xuất hiện trong danh sách sau khi người nhận hoàn tất đăng ký.
+2. Trong hộp thoại **Đã tạo lời mời**, chọn **Sao chép liên kết**. Gửi riêng cho đúng người nhận. Nếu trình duyệt chặn sao chép, nhấn **Ctrl+C** khi liên kết đang được chọn. Ứng dụng không gửi thư tự động.
+3. Người nhận mở liên kết hoặc chọn **Nhận lời mời** và dán liên kết. Người mới nhập đúng email được mời, họ tên nếu biểu mẫu yêu cầu và mật khẩu mới, rồi chọn **Tạo tài khoản**. Đăng nhập bằng mật khẩu vừa đặt. Admin mới cần thiết lập xác thực hai bước. Người đã có tài khoản đăng nhập để xác nhận phân công, sau đó đăng nhập lại.
+4. Với lời mời cũ chỉ có ID, vào **Người dùng → Lời mời → Tạo liên kết**. Nếu đã cấp nhưng chưa sao chép hoặc bị lộ, chọn **Tạo lại liên kết**. Xác nhận lại bằng mã sáu số. Liên kết cũ mất hiệu lực ngay, hạn gốc 48 giờ giữ nguyên. Hết hạn thì mời mới. ID dạng UUID chỉ để quản lý lời mời.
+
+Liên kết dùng một lần và dùng địa chỉ trang mà quản trị viên đang mở. Địa chỉ `127.0.0.1:5196` chỉ hoạt động trên chính máy thử. Khi thử trên cùng máy với quản trị viên, mở cửa sổ ẩn danh để giữ phiên quản trị. Với người nhận ở máy khác, cần tạo liên kết từ địa chỉ HTTPS mà họ truy cập được trên cùng hệ thống.
+
+### Tương thích với quy trình dòng lệnh
+
+API tạo lời mời khi bỏ qua `issueLink` hoặc đặt `false` vẫn trả ID và hạn như trước. Nếu lời mời chưa cấp mã, người vận hành có thể dùng ID từ phản hồi API để lấy mã một lần. Trên Ubuntu hoặc Windows chạy một trong hai lệnh dưới đây. Trên máy thử Windows dùng `$cfg` đã khai báo ở trên.
 
 ```bash
 printf '%s\n' 'ID_LOI_MOI' | docker compose exec -T web dotnet MTLInvoice.Web.dll --take-invite
@@ -85,7 +109,7 @@ printf '%s\n' 'ID_LOI_MOI' | docker compose exec -T web dotnet MTLInvoice.Web.dl
 'ID_LOI_MOI' | docker @cfg exec -T web dotnet MTLInvoice.Web.dll --take-invite
 ```
 
-Chỉ người vận hành máy chủ tin cậy được nhận mã trong terminal riêng. Kiểm tra đúng người nhận rồi chuyển bằng kênh riêng. Không lưu mã vào nhật ký hoặc phiếu hỗ trợ. Mã chỉ lấy được một lần, lời mời hết hạn sau 48 giờ. Khi thất lạc, hủy và cấp lại. Thao tác này không cần tài khoản gửi thư.
+Chỉ dùng terminal riêng và chuyển mã qua kênh riêng. Không lưu mã trong nhật ký hoặc phiếu hỗ trợ. Khi đã cấp qua giao diện, lệnh này không trả lại mã.
 
 ## Xử lý sự cố
 

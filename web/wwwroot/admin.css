@@ -1,3 +1,8 @@
+.inviteButtons{justify-content:flex-end;flex-wrap:wrap}
+#invitationLink{color:var(--blue);background:var(--soft)}
+#copyStatus{color:var(--blue)}
+#edit .body p{overflow-wrap:anywhere}
+#edit .body .info{margin-bottom:0}
 #userTabs,.setup{display:grid;gap:12px;grid-template-columns:repeat(4,minmax(0,1fr));margin-bottom:18px}
 #userTabs button{height:auto;padding:16px;display:grid;gap:6px 12px;grid-template-columns:auto 1fr;justify-items:start;text-align:left;background:var(--fg);color:var(--muted);white-space:normal}
 #userTabs svg{grid-row:span 2;width:34px;height:34px;background:var(--soft);padding:7px;border-radius:10px;color:var(--blue)}

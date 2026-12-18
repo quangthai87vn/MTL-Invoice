@@ -46,8 +46,17 @@ const sections={
   audit:["Nhật ký hoạt động","journal"],accounts:["Người dùng","users"],offers:["Lời mời đang chờ","invite"],log:["Nhật ký hệ thống","system"]
 };
 let me, company, view="invoices",page=1,q="",rows=[],requestId=0,controller,noticeTimer,searchDelay;
-let invite=location.hash.startsWith("#invite=")?location.hash.slice(8):"";
-if(invite)history.replaceState(null,"",location.pathname);
+function readInvite(){
+  if(!location.hash.startsWith("#invite="))return "";
+  const token=location.hash.slice(8);
+  history.replaceState(null,"",location.pathname);
+  return token;
+}
+let invite=readInvite();
+window.addEventListener("hashchange",()=>{
+  const token=readInvite();
+  if(token){invite=token;join()}
+});
 const manager=()=>me.systemAdmin||company?.role==="Admin";
 const scope=()=>"/companies/"+company.id;
 const companyKey=()=>"mtl.company."+me.id;
@@ -74,6 +83,7 @@ function clearScope(){
 function loginPage(){
   clearScope();menuScroll=0;me=company=null;view="invoices";
   $("shell").hidden=true;$("login").hidden=false;
+  $("signinNote").hidden=true;$("signinNote").textContent="";
   $("signin").reset();$("mfa").hidden=true;$("code").required=false;
   $("enroll").textContent="";$("signinError").hidden=true;
 }
@@ -187,8 +197,7 @@ function describe(row){
         id===me.id||(!me.systemAdmin&&row.role==="Admin")?"":button("grant:"+id,"Phân quyền","","link")];
     case "accounts":return governance.user(row,person);
     case "offers":return governance.offer(row);
-    case "invitations":
-      return [esc(row.email),roles[row.role],date(row.expires),row.role==="Admin"&&!me.systemAdmin?"":button("cancel:"+id,"Hủy lời mời","","link")];
+    case "invitations":return governance.offer(row,true);
     default:
       return [date(row.at),`<div>${esc(row.actor)}<small>${esc(workspace.sourceNames[row.source])}</small></div>`,`<strong>${esc(actionName(row.action))}</strong><small>${esc(row.action)}</small>${governance.changes(row)}`,
         `${esc(row.company||"Hệ thống")}<small title="${esc(row.targetId)}">${esc(row.target||(row.targetId?"ID "+row.targetId.slice(-8):""))}</small>`,
@@ -197,6 +206,8 @@ function describe(row){
 }
 function actionName(a){
   if(a.endsWith("/company-reports"))return "Xuất nhiều công ty";
+  if(a.endsWith("/link"))return "Cấp liên kết mời";
+  if(a.endsWith("/invitations/preview"))return "Kiểm tra lời mời";
   if(a.includes("/admin/offers"))return a.startsWith("DELETE")?"Hủy lời mời":"Mời tài khoản";
   if(a.includes("/exports/"))return "Tải báo cáo Excel";
   if(a.includes("/exports"))return "Xuất Excel";
@@ -221,9 +232,9 @@ function actionName(a){
 const headers={
   companies:["Công ty / MST","Email dự kiến","Vai trò","Kết nối",""],
   members:["Nhân viên công ty","Vai trò","Ngày phân công",""],
-  invitations:["Email","Vai trò","Hết hạn",""],
+  invitations:["Email","Vai trò","Trạng thái","Hết hạn",""],
   accounts:["Người dùng","Vai trò","Phạm vi","Người tạo","Trạng thái",""],
-  offers:["Email / ID","Vai trò","Trạng thái","Hết hạn",""],
+  offers:["Email","Vai trò","Trạng thái","Hết hạn",""],
   audit:["Thời gian","Người thực hiện","Thao tác","Phạm vi / đối tượng","Kết quả"]
 };
 async function list(){
@@ -307,14 +318,44 @@ function companyForm(row){
       await choose(result.id,"companies");if(!row&&company?.id===result.id)configure({...company,companyId:company.id,current:null},true);else notify("Đã lưu hồ sơ công ty.");
     });
 }
+function signinHint(message,email=""){
+  loginPage();
+  $("signinNote").textContent=message;$("signinNote").hidden=false;
+  $("email").value=email;
+  $(email?"password":"email").focus();
+}
 function join(){
-  dialog("Nhận lời mời",`<p>${me?"Xác nhận phân công cho tài khoản đang đăng nhập.":"Nếu đã có tài khoản, hãy đăng nhập trước khi nhận lời mời."}</p>`+
-    field("token","Mã mời hoặc liên kết",invite,"autocomplete=off")+emailInput()+
-    (me?"":field("fullName","Họ tên","","maxlength=100 autocomplete=name")+newPass()),
-    me?"Nhận phân công":"Tạo tài khoản",async data=>{
-      data.token=data.token.split("#invite=").pop().trim();
-      await api("/invitations/accept",data);invite="";location.replace("/");
+  const initial=invite;invite="";
+  dialog("Nhận lời mời",'<p>Dán liên kết do quản trị viên gửi để kiểm tra lời mời.</p>'+
+    field("token","Mã mời hoặc liên kết",initial,"autocomplete=off spellcheck=false maxlength=2048"),
+    "Tiếp tục",async (data,form)=>{
+      const token=data.token.split("#invite=").pop().trim();
+      if(/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(token))
+        throw Error("Bạn đã nhập ID lời mời. Hãy nhờ quản trị viên vào Người dùng → Lời mời → Tạo liên kết và gửi bạn liên kết đầy đủ.");
+      if(!/^[A-Za-z0-9_-]{43}$/.test(token))throw Error("Hãy dán đầy đủ liên kết hoặc mã mời.");
+      const info=await api("/invitations/preview",{token});
+      if(!form.isConnected)return;
+      if(me&&!info.matches){
+        dialog("Đang đăng nhập tài khoản khác",`<p>Phiên hiện tại dùng <strong>${esc(me.email)}</strong>. Để giữ phiên này, hãy mở liên kết trong cửa sổ ẩn danh.</p>`,
+          "Đăng xuất và tiếp tục",async()=>{
+            await api("/auth/logout",{});loginPage();invite=token;join();
+          });
+        return;
+      }
+      if(info.existing&&!me){
+        invite=token;
+        signinHint("Bạn đã có tài khoản. Đăng nhập bằng email được mời để xác nhận phân công.");
+        return;
+      }
+      const existing=info.existing;
+      dialog("Nhận lời mời",`<p>${existing?"Bạn muốn nhận phân công cho tài khoản đang đăng nhập?":"Nhập đúng email được mời và đặt mật khẩu để tạo tài khoản."}</p>`+
+        emailInput()+(info.needsName?field("fullName","Họ tên","","maxlength=100 autocomplete=name"):"")+(existing?"":newPass()),
+        existing?"Nhận phân công":"Tạo tài khoản",async values=>{
+          await api("/invitations/accept",{...values,token});
+          signinHint(existing?"Đã nhận phân công. Đăng nhập lại để sử dụng quyền mới.":"Đã tạo tài khoản. Đăng nhập bằng mật khẩu vừa đặt.",values.email);
+        });
     });
+  if(initial)$("edit").requestSubmit();
 }
 function ask(title,message,submit,save){
   dialog(title,`<p>${esc(message)}</p>`,submit,async()=>{
@@ -354,7 +395,7 @@ async function action(value){
     case "new":case "edit":return companyForm(row);
     case "invite":return dialog("Mời người dùng",`<p>${esc(company.name)}</p>`+field("email","Email người nhận","","type=email maxlength=254")+roleInput()+governance.proof("onboard"),
       "Tạo lời mời",async (data,form)=>{
-        const result=await api(scope()+"/invitations",data);
+        const result=await api(scope()+"/invitations",{...data,issueLink:true});
         if(!form.isConnected)return;
         governance.receipt(result);
         if(view==="invitations")await list();
