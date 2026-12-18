@@ -1,0 +1,68 @@
+<!DOCTYPE html><html lang="vi"><meta charset="utf-8"><title>Mô phỏng S-Invoice • dữ liệu giả</title>
+<header>Công ty mô phỏng MST 0000000001-001</header><h1>Hóa đơn đã phát hành</h1>
+<label>Từ ngày lập<input aria-label="Từ ngày lập"></label><label>Đến ngày lập<input aria-label="Đến ngày lập"></label>
+<button onclick="show(0)">Tìm kiếm</button>
+<span>Tổng số: 10</span><span>Tối đa 2 hóa đơn mỗi lô</span><span id="chosen"></span>
+<div id="list"></div><button id="next" onclick="show(1)">Trang sau</button>
+<div id="actions"></div>
+<span role="status" id="note"></span>
+<button onclick="historyPanel()">Lịch sử tải hóa đơn offline</button>
+<div id="pop" role="dialog" hidden></div>
+<script>
+var mode='',page=0,sent=[],requests=0,rejected=0,ready=false,old=0;
+const name=i=>String(i*2).padStart(8,'0');
+function selected(){return [...document.querySelectorAll('#list input:checked')].map(x=>+x.value)}
+function update(){
+ chosen.innerText='Đã chọn '+selected().length;
+ if(mode==='disabled')document.querySelector('#actions button').disabled=!selected().length;
+}
+function table(ids,detail=false){
+ let body='<table><thead><tr><th></th><th>Mẫu số</th><th>Ký hiệu</th><th>Số hóa đơn</th><th>Ngày lập</th><th>Trạng thái</th><th>Phản hồi CQT</th><th>Hành động</th></tr></thead><tbody>';
+ for(let i of ids)body+='<tr><td><input type=checkbox value="'+i+'" onchange="update()"></td><td>1</td><td>C26TAA</td><td>'+name(i)+'</td><td>12/05/2026</td><td>Đã phát hành</td><td>Đã cấp mã</td><td>'+(detail?'<button onclick="single('+i+')">Xem chi tiết</button>':'')+'</td></tr>';
+ return body+'</tbody></table>';
+}
+function show(n){
+ page=n;list.innerHTML=table(n?[7,8,9,10]:[1,2,3,4,5,6],mode==='detail');next.disabled=n===1;
+ actions.innerHTML=mode==='detail'?'':mode==='bulk'||mode==='archive'?'<button onclick="bulk()">'+(mode==='bulk'?'Tải nhiều hóa đơn':'Lưu trữ')+'</button>':
+ '<label>Loại file<select aria-label="Loại file"><option>PDF</option><option>XML</option></select></label>'+
+ (n&&mode===''?'<button onclick="queue()">Tải về offline</button>':'<button onclick="direct()">Tải XML</button>');
+ update();
+}
+function closePanel(){pop.hidden=true;pop.innerHTML=''}
+function panel(html){pop.innerHTML=html+'<button onclick="closePanel()">Đóng</button>';pop.hidden=false}
+function single(i){panel('<span>'+name(i)+'</span><span>12/05/2026</span><span>1C26TAA</span><button onclick="save(['+i+'])">Tải XML</button>')}
+function bulk(){
+ panel('<label>Mẫu số<input></label><label>Ký hiệu<input></label><label>Loại file<select aria-label="Loại file"><option>ZIP</option><option>XML</option></select></label><label>Từ số<input></label><label>Đến số<input></label><button onclick="result()">Tìm kiếm</button><div id="hits"></div>');
+}
+function result(){
+ const nums=pop.querySelectorAll('input'), n=Number(nums[2].value)/2;
+ if(nums[2].value!==nums[3].value||nums[0].value!=='1'||nums[1].value!=='C26TAA'||pop.querySelector('select').value!==(mode==='archive'?'ZIP':'XML'))throw Error();
+ hits.innerHTML=table([n]).replace('update()',"document.getElementById('num').innerText='Đã chọn 1'")+'<span>Tổng số: 1</span><span id="num">Đã chọn 0</span><button onclick="save(['+n+'])">Tải về</button>';
+}
+function send(data,filename){
+ let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data],{type:'application/octet-stream'}));
+ a.download=filename;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),2000)
+}
+async function save(ids){
+ sent.push(ids);const raw=await make(ids);
+ send('%PDF-first','preview.xml');
+ setTimeout(()=>send(Uint8Array.from(atob(raw),c=>c.charCodeAt(0)),'export.zip'),70);
+}
+function direct(){
+ if(mode==='offlineNetwork')return;
+ if(mode==='login'){document.body.insertAdjacentHTML("beforeend",'<input type="password">');return;}
+ if(mode==='switch'){document.querySelector('header').innerText='Khác MST 0000000002';return;}
+ if(mode==='denied'){document.body.insertAdjacentHTML("beforeend",'<div role="alert">Không có quyền tải</div>');return;}
+ if(mode==='partial'&&selected().length>1){save(selected().slice(0,1));return;}
+ save(selected());
+}
+function queue(){requests++;note.innerText='Mã yêu cầu: VTT-'+requests}
+function historyPanel(){
+ const num=requests||1, ids=selected().length?selected():[7,8];
+ let now=new Date(Date.now()+7*3600000).toISOString(), dt=now.substring(0,10).split('-').reverse().join('/')+' '+now.substring(11,19);
+ const tr=(id,date,action)=>'<tr><td>'+id+'</td><td>0000000001-001</td><td>1</td><td>C26TAA</td><td>01/05/2026</td><td>31/05/2026</td><td>'+date+'</td><td>Hoàn thành</td><td><button onclick="'+action+'">Tải về</button></td></tr>';
+ panel('<table><thead><tr><th>Mã yêu cầu</th><th>MST</th><th>Mẫu số</th><th>Ký hiệu</th><th>Từ ngày</th><th>Đến ngày</th><th>Thời gian yêu cầu</th><th>Trạng thái</th><th>Hành động</th></tr></thead><tbody>'+
+ tr('OLD',dt,'old++')+tr('VTT-'+num,'01/01/2024 09:30:00','old++')+(ready?tr('VTT-'+num,dt,'save(['+ids.join(',')+'])'):'')+'</tbody></table>');
+}
+show(0)
+</script></html>

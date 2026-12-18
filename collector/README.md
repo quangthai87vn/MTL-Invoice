@@ -1,4 +1,16 @@
-# MTL Invoice Collector • C1–C4
+# MTL Invoice Collector • C1–C5
+
+**C5 • Viettel S-Invoice** · [Cài đặt, dùng Web và thử tệp](C5.md) · [Kiểm thử và giới hạn](NGHIEM-THU-C5.md)
+
+Nhánh `codex/collector-c5-viettel` kế thừa C4 tại `5a68d62`. Mã độc lập trong collector/. Mở Desktop trên Windows x64. Không có dịch vụ đồng bộ hoặc chức năng nhập lên máy chủ.
+
+- Core/Workflow.cs tách IPublisher. Misa.cs và Surface.js giữ luồng MISA. Viettel.cs, Viettel.js và ViettelDownload.cs quản lý phiên tạm, nhãn giao diện, kiểm tra đơn vị, phân trang và nhận ZIP. Tác vụ chưa hoàn thành có mã cục bộ, dấu băm địa chỉ cổng, kỳ, mẫu, ký hiệu, khóa, thời điểm và mã yêu cầu nếu nhận diện được. Giữ mã chờ trong batches khi đổi phiên. Không tự nhận tệp chỉ vì nó mới nhất.
+- Core/Intake.cs, Domain.cs, Statements.cs và Reconcile.cs xử lý tệp nguồn, bảng kê tĩnh và tổng so sánh đồng tiền. Store.cs, Packages.cs và quy tắc kiểm tra tính toàn vẹn dùng chung hai nhà cung cấp. Không thêm bảng, cột hoặc migration. Scope và Row mở rộng bằng trường JSON có mặc định. SUMMARY và VT_WAIT sử dụng cột selection sẵn có trong batches. Nguồn của SHA lấy từ lượt nhận thành công. Hash lưu một lần theo MST. Xung đột theo khóa được kiểm tra xuyên nhà cung cấp. Không dùng XML của nhà cung cấp khác nếu chưa có lượt nhận phù hợp.
+- Phiên bản gói giữ định dạng nền của C4 và bổ sung trường JSON tùy chọn. Xem Counts, Comparison, Details[].XmlNumber, Origins, Invoice.Listed. Mỗi mục Comparison tách theo trường và đồng tiền, ghi số cặp thực sự so được và số cặp khác nhau. Không cộng chéo ngoại tệ. Không coi số lượng khớp là xác thực chữ ký.
+- `./build.ps1` chạy cả hai bộ thử trước khi phát hành. Để thử riêng C5, chạy `dotnet run --project Checks -c Release -- c5 C:\Temp\MTL-Mau-C5` với thư mục đầu ra mới. Checks/viettel.html là mô phỏng loopback chặn mạng ngoài. Bài thử chỉ dùng dữ liệu giả. Đừng dùng đầu ra trùng thư mục dữ liệu có thật. Có thể kiểm tra độc lập các tệp giả bằng `python Checks/verify_samples.py C:\Temp\MTL-Mau-C5` (Python 3.10+, chỉ dùng cho bộ mẫu đi kèm).
+- Khi Viettel đổi Web, kiểm tra lại nhãn và quyền trên tài khoản doanh nghiệp với người dùng, cập nhật trang mô phỏng và bổ sung ca thử trước khi mở rộng nhận diện. Không sử dụng API ẩn. Chỉ xem xét bộ kết nối API mới khi Viettel xác nhận bằng tài liệu và quyền theo từng MST cho cả việc liệt kê theo kỳ và tải nguyên bản XML. Không đăng ký dịch vụ trong C5.
+
+## Nền tảng C1–C4
 
 Ứng dụng WPF độc lập đọc XML bán ra từ giao diện phát hành meInvoice. [Hướng dẫn cho kế toán](HUONG-DAN.md) · [Kết quả nghiệm thu](NGHIEM-THU.md) · [Giao tiếp P8](P8.md)
 
@@ -28,7 +40,7 @@ dotnet run --project Checks -c Release --no-restore -- sample C:\Temp\MTL-Mau-Mo
 dotnet run --project Checks -c Release --no-restore -- verify C:\Temp\MTL-Mau-Moi
 ~~~
 
-Trang Checks/misa.html được phục vụ bằng route nội bộ của Playwright tại loopback, chặn request khác. Trang thử duy nhất dùng hàm make để tạo nội dung ZIP giả, đi qua sự kiện download và bộ đọc thật. Không yêu cầu đăng nhập. Mỗi lần chạy tạo thư mục mới trong TEMP, không tự xóa hồ sơ test.
+Trang Checks/misa.html được phục vụ bằng route nội bộ của Playwright tại loopback, chặn request khác. Trang thử MISA dùng hàm make để tạo nội dung ZIP giả, đi qua sự kiện download và bộ đọc thật. Không yêu cầu đăng nhập. Mỗi lần chạy tạo thư mục mới trong TEMP, không tự xóa hồ sơ test.
 
 ## Hiệu chỉnh giao diện khi MISA thay đổi
 

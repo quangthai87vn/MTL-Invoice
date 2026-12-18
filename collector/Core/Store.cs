@@ -10,7 +10,13 @@ public record Run(string Id,Scope Scope,string Started,string State,bool Complet
 public record Entry(Row Row,string Status,string Reason="",string Hash="",string Path="",Money? Amounts=null,string Related="")
 {
     public bool Ready => Status is "Đã tải" or "Đã có";
-    public string Number=>Row.Number;
+    public string Type {get;init;}="";
+    public string Buyer {get;init;}="";
+    public string BuyerTax {get;init;}="";
+    public string Issue=>Row.Status==""?"Chưa xác định":Row.Status;
+    public string TaxReply=>Row.Authority==""?"Chưa xác định":Row.Authority;
+    public string XmlNumber {get;init;}="";
+    public string Number=>XmlNumber==""?Row.Number:XmlNumber;
     public string Symbol=>Row.Symbol;
     public string Date=>Row.Date==default?"—":Row.Day;
     public string Currency=>Amounts?.Currency??"";
@@ -19,7 +25,7 @@ public record Entry(Row Row,string Status,string Reason="",string Hash="",string
 }
 public record Receipt(string Id,string Key,string Hash,string Reason,int Attempt);
 public record Bundle(string Folder,string Time,string State,int Count);
-public sealed class Store : IDisposable
+public sealed partial class Store : IDisposable
 {
     public string Root {get;}
     public int NeedsRecovery {get;private set;}
@@ -104,8 +110,10 @@ public sealed class Store : IDisposable
     public List<Run> History()=>Query("SELECT * FROM runs ORDER BY started DESC",
         r=>new Run(r.GetString(0),JsonSerializer.Deserialize<Scope>(r.GetString(1))!,r.GetString(2),r.GetString(3),r.GetBoolean(4),r.GetString(5)));
     public Run Get(string id)=>History().Single(x=>x.Id==id);
-    public void State(string id,string state,string note,bool complete=false) =>
+    public void State(string id,string state,string note,bool complete=false) {
         Exec("UPDATE runs SET state=$1,note=$2,complete=$3 WHERE id=$0",id,state,note,complete);
+        Snapshot(id);
+    }
     public void Expect(string id,IEnumerable<Row> rows)
     {
         using var tx=db.BeginTransaction();
@@ -138,17 +146,19 @@ public sealed class Store : IDisposable
     }
     void Recover()
     {
-        var root=Full("MISA");if(!Directory.Exists(root)){NeedsRecovery=Query("SELECT COUNT(*) FROM docs",r=>r.GetInt32(0)).Single();return;}
+        var roots=new[]{"MISA","VIETTEL"}.Select(Full).Where(Directory.Exists);
         var opt=new EnumerationOptions{RecurseSubdirectories=true,AttributesToSkip=FileAttributes.ReparsePoint,IgnoreInaccessible=false};
         var indexed=Query("SELECT rel,hash,k FROM docs",r=>(path:r.GetString(0),digest:r.GetString(1),key:r.GetString(2)));
         NeedsRecovery=indexed.Count(d=>!Intact(d.path,d.digest) || (d.key==""&&d.path.EndsWith(".xml")));
         var known=indexed.Select(d=>d.path).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach(var root in roots)
         foreach(var file in Directory.EnumerateFiles(root,"*",opt))
         {
             var rel=Path.GetRelativePath(Root,file);
             if(known.Contains(rel))continue;
             if(file.EndsWith(".part")){ NeedsRecovery++;continue; }
             var tax=rel.Split(Path.DirectorySeparatorChar)[1];
+            if(rel.Contains("Goi-goc"))continue;
             if(!Scope.ValidTax(tax) || !Regex.IsMatch(Path.GetFileName(file),@"^[0-9A-F]{64}\.(xml|bin)$"))continue;
             var hash=Path.GetFileNameWithoutExtension(file);
             if(!Intact(rel,hash))continue;
@@ -162,8 +172,8 @@ public sealed class Store : IDisposable
     {
         string hash=Files.Sha(bytes), tax=run.Scope.Tax;
         var known=Query("SELECT rel FROM docs WHERE tax=$0 AND hash=$1",r=>r.GetString(0),tax,hash).SingleOrDefault();
-        var rel=known??(bill==null?Path.Combine("MISA",tax,"Can-kiem-tra",hash+".bin"):
-            Path.Combine("MISA",tax,bill.Identity.Date.ToString("yyyy"),bill.Identity.Date.ToString("MM"),"XML",hash+".xml"));
+        var rel=known??(bill==null?Path.Combine(run.Scope.Provider,tax,"Can-kiem-tra",hash+".bin"):
+            Path.Combine(run.Scope.Provider,tax,bill.Identity.Date.ToString("yyyy"),bill.Identity.Date.ToString("MM"),"XML",hash+".xml"));
         bool duplicate=known!=null && Intact(rel,hash);
         if(!duplicate)
         {
@@ -172,7 +182,7 @@ public sealed class Store : IDisposable
         }
         if(bill!=null && rel.EndsWith(".bin"))
         {
-            var target=Path.Combine("MISA",tax,bill.Identity.Date.ToString("yyyy"),bill.Identity.Date.ToString("MM"),"XML",hash+".xml");
+            var target=Path.Combine(run.Scope.Provider,tax,bill.Identity.Date.ToString("yyyy"),bill.Identity.Date.ToString("MM"),"XML",hash+".xml");
             Directory.CreateDirectory(Path.GetDirectoryName(Full(target))!);
             if(!File.Exists(Full(target))) File.Move(Full(rel),Full(target));
             if(!Intact(target,hash))throw new Stop("Bản khôi phục sai mã băm.");
@@ -187,39 +197,44 @@ public sealed class Store : IDisposable
     }
     public void Receive(Run run,byte[] bytes,IReadOnlyDictionary<string,Row>? selected,int attempt=0)
     {
+        if(run.Scope.Provider=="VIETTEL" || run.Scope.Mode=="File"){Ingest(run,bytes,selected,attempt);return;}
         List<byte[]> xml;
         try{xml=Files.Unpack(bytes);}
         catch(Exception e) when(e is InvalidDataException or Stop or NotSupportedException or IOException)
         {Hold(run,bytes,e is Stop?e.Message:"ZIP hỏng hoặc không đọc được.",attempt);return;}
-        foreach(var data in xml)
-        {
+        foreach(var data in xml)Accept(run,data,selected,attempt);
+    }
+    void Accept(Run run,byte[] data,IReadOnlyDictionary<string,Row>? selected,int attempt)
+    {
             Bill bill;
             try{bill=Reader.Parse(data);}
-            catch(Stop e){Hold(run,data,e.Message,attempt);continue;}
+            catch(Stop e){Hold(run,data,e.Message,attempt);return;}
             var row=bill.Identity;
-            if(!run.Scope.Includes(row)){Hold(run,data,row.Tax!=run.Scope.Tax?"Sai MST bên bán.":"Ngoài kỳ hoặc ký hiệu.",attempt); continue;}
+            if(!run.Scope.Includes(row)){Hold(run,data,row.Tax!=run.Scope.Tax?"Sai MST bên bán.":"Ngoài kỳ hoặc ký hiệu.",attempt); return;}
             if(selected!=null){
                 if(!selected.TryGetValue(row.Key,out var wanted) || wanted.Date!=row.Date)
-                {Hold(run,data,"Không khớp danh sách lô hoặc ngày lập.",attempt);continue;}
+                {Hold(run,data,"Không khớp danh sách lô hoặc ngày lập.",attempt);return;}
                 row=wanted;
             }else Expect(run.Id,[row]);
             Save(run,data,bill,row,bill.Reason,attempt);
-        }
     }
     public List<Entry> Check(Run run,IEnumerable<Row>? input=null, bool auditRefresh=true)
     {
         var rows=(input??Rows(run.Id)).ToList();
+        var provenance=Seen(run.Scope);
         var index=Docs(run.Scope.Tax).Where(x=>x.Key!="").ToLookup(x=>x.Key);
         var failed=auditRefresh?Receipts(run.Id).Where(x=>x.Reason=="Chưa kiểm tra lại được phiên bản.").Select(x=>x.Key).ToHashSet():[];
         return rows.Select(r=>{
             var versions=index[r.Key].ToArray();
-            if(versions.Length==0)return new Entry(r,"Thiếu","Chưa nhận được XML đúng khóa.");
+            if(versions.Length==0 || !versions.Any(v=>provenance.ContainsKey(v.Hash)))return new Entry(r,"Thiếu","Chưa nhận được XML đúng khóa.");
             if(versions.Length>1)return new Entry(r,"Xung đột",$"{versions.Length} bản khác SHA-256, giữ toàn bộ để kiểm tra.");
             var v=versions[0];var b=v.Bill!;
             if(!Intact(v.Rel,v.Hash))return new Entry(r,"Thiếu","Tệp mất hoặc sai SHA-256.");
-            if(b.Identity.Date!=r.Date || (r.Source!="" && v.Seen!=Json(r)))return new Entry(r,"Thiếu","Ngày, trạng thái hoặc tham chiếu đã đổi. Cần tải lại.");
+            if(b.Identity.Date!=r.Date || (r.Source is "normal" or "cash" or "viettel" && provenance[v.Hash] is Row last && last.Source==r.Source && (last with { Number=r.Number })!=r))return new Entry(r,"Thiếu","Ngày, trạng thái hoặc tham chiếu đã đổi. Cần tải lại.");
             var why=failed.Contains(r.Key)?"Chưa kiểm tra lại được phiên bản.":r.Hold!=""?r.Hold:b.Reason;
-            return new Entry(r,why!=""?"Cần kiểm tra":v.First==run.Id?"Đã tải":"Đã có",why,v.Hash,v.Rel,b.Amounts,b.Related);
+            var delta=Compare(r.Listed,b.Amounts);
+            if(delta!="")why=(why+" "+delta).Trim();
+            return new Entry(r,why!=""?"Cần kiểm tra":v.First==run.Id?"Đã tải":"Đã có",why,v.Hash,v.Rel,b.Amounts,b.Related){Type=b.Kind,XmlNumber=b.Identity.Number};
         }).ToList();
     }
     public List<string> Versions(Run run,string key)=>Query("SELECT hash FROM docs WHERE tax=$0 AND k=$1 ORDER BY hash",r=>r.GetString(0),run.Scope.Tax,key);

@@ -11,8 +11,8 @@
   </StackPanel>
   <TextBlock DockPanel.Dock="Top" Text="HÓA ĐƠN BÁN RA" FontSize="11" Foreground="#93AAC8" FontWeight="Bold" Margin="20,12,0,10"/>
   <StackPanel DockPanel.Dock="Bottom" Margin="20,20,12,22">
-    <TextBlock Text="MISA meInvoice" Foreground="#EBF3FF" FontWeight="SemiBold"/>
-    <TextBlock Text="Phiên riêng  ·  v1.0" Foreground="#ABC0DA" Margin="0,4,0,0" FontSize="12"/>
+    <TextBlock Name="ProviderName" Text="MISA meInvoice" Foreground="#EBF3FF" FontWeight="SemiBold"/>
+    <TextBlock Text="Phiên riêng  ·  C5" Foreground="#ABC0DA" Margin="0,4,0,0" FontSize="12"/>
   </StackPanel>
   <ListBox Name="Nav" Background="Transparent" BorderThickness="0" SelectionChanged="Navigate" Margin="9,0" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
     <ListBox.ItemContainerStyle><Style TargetType="ListBoxItem">
@@ -38,6 +38,13 @@
 </DockPanel>
 <Border Grid.Row="1" Name="Settings" Style="{StaticResource Card}" IsEnabled="{Binding Idle}">
 <StackPanel>
+ <Grid Margin="0,0,0,11"><Grid.ColumnDefinitions><ColumnDefinition Width="1.25*"/><ColumnDefinition Width="1.18*"/><ColumnDefinition Width="0.68*"/><ColumnDefinition Width="2.1*"/></Grid.ColumnDefinitions>
+   <StackPanel Margin="0,0,12,0"><TextBlock Style="{StaticResource Caption}" Text="Nhà cung cấp"/><ComboBox Name="ProviderBox" SelectedIndex="0"><ComboBoxItem>MISA meInvoice</ComboBoxItem><ComboBoxItem>Viettel S-Invoice</ComboBoxItem></ComboBox></StackPanel>
+   <StackPanel Grid.Column="1" Margin="0,0,12,0"><TextBlock Style="{StaticResource Caption}" Text="Nguồn thu thập"/><ComboBox Name="ModeBox" SelectedIndex="0"><ComboBoxItem>Đăng nhập Web</ComboBoxItem><ComboBoxItem>Tệp trên máy</ComboBoxItem></ComboBox></StackPanel>
+   <StackPanel Grid.Column="2" Margin="0,0,12,0"><TextBlock Style="{StaticResource Caption}" Text="Mẫu số"/><TextBox Name="FormBox" MaxLength="3" ToolTip="Để trống để lấy tất cả"/></StackPanel>
+   <StackPanel Grid.Column="3" Name="PortalArea"><TextBlock Style="{StaticResource Caption}" Text="Cổng doanh nghiệp Viettel · HTTPS"/><TextBox Name="PortalBox" ToolTip="Chỉ nhập địa chỉ đã xác minh, không kèm tham số hoặc mã phiên"/></StackPanel>
+   <TextBlock Grid.Column="3" Name="Hint" TextWrapping="Wrap" Foreground="{StaticResource Muted}" FontSize="13"/>
+ </Grid>
  <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="1.6*"/><ColumnDefinition Width="1.2*"/><ColumnDefinition Width="1.15*"/><ColumnDefinition Width="1.15*"/><ColumnDefinition/></Grid.ColumnDefinitions>
  <StackPanel Margin="0,0,12,0"><TextBlock Style="{StaticResource Caption}" Text="Hồ sơ doanh nghiệp"/><ComboBox Name="Companies" IsEditable="True" IsTextSearchEnabled="False" DisplayMemberPath="Company" SelectionChanged="ProfileSelected" ToolTip="Nhập tên hoặc chọn hồ sơ đã lưu"/></StackPanel>
  <StackPanel Grid.Column="1" Margin="0,0,12,0"><TextBlock Style="{StaticResource Caption}" Text="Mã số thuế"/><TextBox Name="Tax" MaxLength="14"/></StackPanel>
@@ -54,10 +61,12 @@
    <CheckBox Name="OnlyNew" Content="Chỉ XML mới của lần này"/>
  </WrapPanel>
  <WrapPanel Name="Actions" Margin="0,16,0,0">
- <Button Content="Mở MISA và đăng nhập" Click="Login" Foreground="#174C90"/>
- <Button Content="Kiểm tra MST" Click="VerifyCompany"/>
- <Button Content="Bắt đầu thu thập" Style="{StaticResource Primary}" Click="Start"/>
- <Button Content="Nhập XML / ZIP" Click="ImportFiles"/>
+ <Button Name="LoginButton" Content="Mở MISA và đăng nhập" Click="Login" Foreground="#174C90"/>
+ <Button Name="VerifyButton" Content="Kiểm tra MST" Click="VerifyCompany"/>
+ <Button Name="StartButton" Content="Bắt đầu thu thập" Style="{StaticResource Primary}" Click="Start"/>
+ <Button Name="StatementButton" Content="Bảng kê CSV / XLSX…" Click="MapStatement"/>
+ <Button Name="ClearButton" Content="Bỏ bảng kê" Click="DropStatement"/>
+ <Button Name="ImportButton" Content="Nhập XML / ZIP" Click="ImportFiles"/>
  </WrapPanel>
 </StackPanel></Border>
 <StackPanel Grid.Row="2" Name="ProgressArea">
@@ -65,13 +74,13 @@
  <StackPanel><DockPanel>
  <WrapPanel DockPanel.Dock="Right" VerticalAlignment="Center">
  <Button Content="Tạm dừng" Name="Pause" Click="Interrupt" IsEnabled="{Binding Busy}" Padding="9,6"/>
- <Button Content="Tiếp tục" Click="Resume" IsEnabled="{Binding Idle}" Padding="9,6"/>
+ <Button Name="ContinueButton" Content="Tiếp tục" Click="Resume" IsEnabled="{Binding Idle}" Padding="9,6"/>
  <Button Content="Hủy" Click="Interrupt" IsEnabled="{Binding Busy}" Padding="9,6" Margin="0"/>
  </WrapPanel><TextBlock Foreground="#174C82" Text="{Binding Message}" TextWrapping="Wrap" Margin="0,0,10,0"/>
  </DockPanel><ProgressBar IsIndeterminate="{Binding Busy}" Height="3" Margin="0,6,0,0" Visibility="{Binding BusyVisibility}"/></StackPanel>
 </Border>
 <UniformGrid Columns="4" Name="Stats" Margin="0,14,0,14">
- <Border Style="{StaticResource Card}" Margin="0,0,8,0" Padding="15,10"><StackPanel><TextBlock Style="{StaticResource Caption}" Text="Danh sách kỳ vọng"/><TextBlock Text="{Binding Expected}" Style="{StaticResource Stat}"/></StackPanel></Border>
+ <Border Style="{StaticResource Card}" Margin="0,0,8,0" Padding="15,10"><StackPanel><TextBlock Style="{StaticResource Caption}" Text="{Binding ExpectedLabel}"/><TextBlock Text="{Binding Expected}" Style="{StaticResource Stat}"/></StackPanel></Border>
  <Border Style="{StaticResource Card}" Margin="4,0,8,0" Padding="15,10"><StackPanel><TextBlock Style="{StaticResource Caption}" Text="Đã tải  /  Đã có"/><TextBlock Text="{Binding Got}" Foreground="#087464" Style="{StaticResource Stat}"/></StackPanel></Border>
  <Border Style="{StaticResource Card}" Margin="4,0,8,0" Padding="15,10"><StackPanel><TextBlock Style="{StaticResource Caption}" Text="Còn thiếu  /  Cần kiểm tra"/><TextBlock Text="{Binding Holds}" Foreground="#B84326" Style="{StaticResource Stat}"/></StackPanel></Border>
  <Border Style="{StaticResource Card}" Margin="4,0,0,0" Padding="15,10"><StackPanel><TextBlock Style="{StaticResource Caption}" Text="Lần nhận trùng"/><TextBlock Text="{Binding Dup}" Style="{StaticResource Stat}"/></StackPanel></Border>
@@ -80,7 +89,7 @@
 <StackPanel Grid.Row="3" Name="Tools" IsEnabled="{Binding Idle}" Margin="0,0,0,10">
 <DockPanel>
  <WrapPanel DockPanel.Dock="Right">
- <Button Content="Thử lại phần thiếu" Click="Resume"/><Button Content="Tạo lại gói" Click="Repack"/>
+ <Button Content="Chi tiết" Click="InspectRow"/><Button Name="MissingButton" Content="Thử lại phần thiếu" Click="Resume"/><Button Content="Tạo lại gói" Click="Repack"/>
  <Button Content="Kiểm tra gói…" Click="VerifyPackage" Margin="0"/>
  </WrapPanel>
  <ComboBox Name="FilterBox" HorizontalAlignment="Left" Width="176" SelectionChanged="FilterRows"/>
@@ -89,44 +98,65 @@
 </StackPanel>
 <Border Grid.Row="4" Style="{StaticResource Card}" MinHeight="160" MaxHeight="630" Padding="1" IsEnabled="{Binding Idle}">
 <Grid>
-  <DataGrid Name="Results" ItemsSource="{Binding VisibleRows}" FrozenColumnCount="1" SelectionChanged="ShowReason">
+  <DataGrid Name="Results" ScrollViewer.HorizontalScrollBarVisibility="Visible" MouseDoubleClick="InspectRow" ItemsSource="{Binding VisibleRows}" FrozenColumnCount="1" SelectionChanged="ShowReason">
     <DataGrid.Columns>
-     <DataGridTextColumn Header="Số hóa đơn" Binding="{Binding Number}" Width="115"/>
-     <DataGridTextColumn Header="Ký hiệu" Binding="{Binding Symbol}" Width="96"/>
-     <DataGridTextColumn Header="Ngày lập" Binding="{Binding Date}" Width="106"/>
-     <DataGridTextColumn Header="Trạng thái" Binding="{Binding Status}" Width="124"/>
-     <DataGridTextColumn Header="Tiền" Binding="{Binding Currency}" Width="63"/>
-     <DataGridTextColumn Header="Thanh toán" Binding="{Binding Total}" Width="121"/>
+     <DataGridTextColumn Header="Số hóa đơn" Binding="{Binding Number}" MinWidth="115" Width="115"/>
+     <DataGridTextColumn Header="Ký hiệu" Binding="{Binding Symbol}" MinWidth="96" Width="96"/>
+     <DataGridTextColumn Header="Ngày lập" Binding="{Binding Date}" MinWidth="106" Width="106"/>
+     <DataGridTextColumn Header="Trạng thái" Binding="{Binding Status}" MinWidth="124" Width="124"/>
+     <DataGridTextColumn Header="Tiền" Binding="{Binding Currency}" MinWidth="63" Width="63"/>
+     <DataGridTextColumn Header="Thanh toán" Binding="{Binding Total}" MinWidth="121" Width="121"/>
      <DataGridTextColumn Header="Ghi chú" Binding="{Binding Reason}" Width="*" MinWidth="170"/>
-     <DataGridTextColumn Header="SHA-256" Binding="{Binding Short}" Width="118"/>
+     <DataGridTextColumn Header="Khách hàng" Binding="{Binding Buyer}" MinWidth="240" Width="240"/>
+     <DataGridTextColumn Header="MST mua" Binding="{Binding BuyerTax}" MinWidth="138" Width="138"/>
+     <DataGridTextColumn Header="Phát hành" Binding="{Binding Issue}" MinWidth="150" Width="150"/>
+     <DataGridTextColumn Header="Phản hồi CQT" Binding="{Binding TaxReply}" MinWidth="145" Width="145"/>
+     <DataGridTextColumn Header="Chứng từ" Binding="{Binding Type}" MinWidth="140" Width="140"/>
+     <DataGridTextColumn Header="Trước thuế" Binding="{Binding Amounts.Net}" MinWidth="122" Width="122"/>
+     <DataGridTextColumn Header="GTGT" Binding="{Binding Amounts.Vat}" MinWidth="115" Width="115"/>
+     <DataGridTextColumn Header="Dòng" Binding="{Binding Amounts.Lines}" MinWidth="72" Width="72"/>
+     <DataGridTextColumn Header="MST bán" Binding="{Binding Row.Tax}" MinWidth="141" Width="141"/>
+     <DataGridTextColumn Header="Mẫu" Binding="{Binding Row.Form}" MinWidth="78" Width="78"/>
+     <DataGridTextColumn Header="SHA-256" Binding="{Binding Short}" MinWidth="118" Width="118"/>
     </DataGrid.Columns>
   </DataGrid>
   <StackPanel Name="Empty" VerticalAlignment="Center" HorizontalAlignment="Center" Margin="0,32,0,0"><TextBlock Text="&#xE8B7;" HorizontalAlignment="Center" FontSize="28" Foreground="#788FA9" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"/>
     <TextBlock Name="EmptyText" Margin="0,10,0,0" Foreground="{StaticResource Muted}"/></StackPanel>
   <DockPanel Name="Past" Margin="14"><Button DockPanel.Dock="Bottom" Content="Mở lần đã chọn" HorizontalAlignment="Right" Margin="0,12,0,0" Click="PickRun"/>
   <DataGrid Name="Runs" MouseDoubleClick="PickRun"><DataGrid.Columns>
-    <DataGridTextColumn Header="Thời điểm" Binding="{Binding Time}" Width="160"/>
-    <DataGridTextColumn Header="MST và kỳ lập" Binding="{Binding Scope}" Width="*"/>
-    <DataGridTextColumn Header="Trạng thái" Binding="{Binding State}" Width="170"/>
-    <DataGridTextColumn Header="Số khóa" Binding="{Binding N}" Width="95"/>
+    <DataGridTextColumn Header="Thời điểm" Binding="{Binding Time}" MinWidth="160" Width="160"/>
+    <DataGridTextColumn Header="Nguồn · MST · Kỳ lập · Ký hiệu" Binding="{Binding Scope}" MinWidth="420" Width="420"/>
+    <DataGridTextColumn Header="Trạng thái" Binding="{Binding State}" MinWidth="170" Width="170"/>
+    <DataGridTextColumn Header="Cách nhận" Binding="{Binding Scope.Channel}" MinWidth="140" Width="140"/>
+    <DataGridTextColumn Header="Công ty" Binding="{Binding Scope.Company}" MinWidth="210" Width="210"/>
+    <DataGridTextColumn Header="Mẫu" Binding="{Binding Scope.Form}" MinWidth="70" Width="70"/>
+    <DataGridTextColumn Header="Kỳ vọng" Binding="{Binding Stats.Expected,TargetNullValue=—}" MinWidth="85" Width="85"/>
+    <DataGridTextColumn Header="Mới" Binding="{Binding Stats.New}" MinWidth="95" Width="95"/>
+    <DataGridTextColumn Header="Đã có" Binding="{Binding Stats.Existing}" MinWidth="95" Width="95"/>
+    <DataGridTextColumn Header="Thiếu" Binding="{Binding Stats.Missing}" MinWidth="95" Width="95"/>
+    <DataGridTextColumn Header="Ngoài DS" Binding="{Binding Stats.Outside}" MinWidth="95" Width="95"/>
+    <DataGridTextColumn Header="Xung đột" Binding="{Binding Stats.Conflict}" MinWidth="95" Width="95"/>
+    <DataGridTextColumn Header="Kiểm tra" Binding="{Binding Stats.Review}" MinWidth="95" Width="95"/>
+    <DataGridTextColumn Header="Lần trùng" Binding="{Binding Stats.Repeated}" MinWidth="95" Width="95"/>
+    <DataGridTextColumn Header="Tệp kèm" Binding="{Binding Stats.Extras}" MinWidth="95" Width="95"/>
   </DataGrid.Columns></DataGrid></DockPanel>
   <DockPanel Name="PackagesView" Margin="14">
    <TextBlock DockPanel.Dock="Top" Text="Chờ kiểm thử với bộ nhập bán ra P8. Không nhập gói này vào kho mua vào." TextWrapping="Wrap" Margin="5,0,0,14" Foreground="#9B461A"/>
    <Button DockPanel.Dock="Bottom" Click="OpenPackage" HorizontalAlignment="Right" Margin="0,12,0,0" Content="Mở gói đã chọn"/>
    <DataGrid Name="Exports" MouseDoubleClick="OpenPackage"><DataGrid.Columns>
-    <DataGridTextColumn Header="Thời điểm" Binding="{Binding Time}" Width="165"/>
-    <DataGridTextColumn Header="MST" Binding="{Binding Tax}" Width="145"/>
-    <DataGridTextColumn Header="Trạng thái" Binding="{Binding State}" Width="*"/>
-    <DataGridTextColumn Header="XML" Binding="{Binding N}" Width="70"/>
-    <DataGridTextColumn Header="Nhập" Binding="{Binding Import}" Width="130"/>
+    <DataGridTextColumn Header="Thời điểm" Binding="{Binding Time}" MinWidth="165" Width="165"/>
+    <DataGridTextColumn Header="Nguồn và MST" Binding="{Binding Tax}" MinWidth="220" Width="220"/>
+    <DataGridTextColumn Header="Trạng thái" Binding="{Binding State}" Width="*" MinWidth="170"/>
+    <DataGridTextColumn Header="XML" Binding="{Binding N}" MinWidth="70" Width="70"/>
+    <DataGridTextColumn Header="Nhập" Binding="{Binding Import}" MinWidth="225" Width="225"/>
    </DataGrid.Columns></DataGrid>
   </DockPanel>
   <StackPanel Name="Help" Margin="22">
    <TextBlock Text="Kho riêng trên máy tính" FontSize="19" FontWeight="SemiBold"/>
-   <TextBlock Margin="0,12,0,0" TextWrapping="Wrap" Text="Nhập tên và MST như trên MISA. Chọn thư mục riêng trên ổ đĩa của máy. Mỗi kho có chỉ mục riêng. Đổi kho không di chuyển tệp. Hồ sơ chỉ gồm doanh nghiệp, MST, kỳ và ký hiệu."/>
+   <TextBlock Margin="0,12,0,0" TextWrapping="Wrap" Text="Nhập đúng tên và MST đang dùng trên cổng phát hành. Chọn thư mục riêng trên ổ đĩa của máy. Mỗi kho có chỉ mục riêng. Đổi kho không di chuyển tệp. Mỗi nhà cung cấp có hồ sơ riêng. Chọn Tệp trên máy để đối chiếu bảng kê với XML hoặc ZIP."/>
    <TextBlock Margin="0,15,0,0" TextWrapping="Wrap" Text="Tự đăng nhập trong cửa sổ trình duyệt do ứng dụng mở. Không gửi mật khẩu, OTP hoặc cookie. Giữ màn hình Hóa đơn có tên, MST hoạt động và tổng số dòng. Thử một kỳ nhỏ với Chỉ kiểm tra danh sách trước."/>
    <TextBlock Margin="0,15,0,0" TextWrapping="Wrap" Text="Phiên trình duyệt đóng khi thoát. Collector không xác thực chữ ký số. Hãy giữ cả tệp XML gốc và đối chiếu trước khi nhập."/>
-   <Button Content="Đóng phiên MISA" Click="CloseBrowser" HorizontalAlignment="Left" Margin="0,16,0,0"/>
+   <Button Content="Đóng phiên Web" Click="CloseBrowser" HorizontalAlignment="Left" Margin="0,16,0,0"/>
   </StackPanel>
 </Grid></Border>
 </Grid></Border></ScrollViewer></Grid></Window>

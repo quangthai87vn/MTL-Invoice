@@ -8,30 +8,39 @@ using System.Xml.Linq;
 namespace Collector;
 
 public class Stop(string reason) : Exception(reason);
-public sealed record Scope(string Company, string Tax, DateOnly From, DateOnly To, string Series = "")
+public sealed record Scope(string Company, string Tax, DateOnly From, DateOnly To, string Series = "",
+    string Provider="MISA",string Mode="Web",string Form="",string Portal="")
 {
     public void Validate()
     {
+        if (Provider is not ("MISA" or "VIETTEL") || Mode is not ("Web" or "File"))throw new Stop("Nguồn không hợp lệ.");
+        if(Form!=""&&!Regex.IsMatch(Form,@"\A[0-9]{1,3}\z"))throw new Stop("Mẫu số cần từ 1 đến 3 chữ số.");
+        if(Provider=="VIETTEL" && Portal!="")Publisher.Validate(Portal);
         if (Company.Trim().Length is < 2 or > 180 || !ValidTax(Tax)) throw new Stop("Cần tên doanh nghiệp và MST 10 số, có thể kèm -xxx.");
         if (From > To) throw new Stop("Ngày bắt đầu phải trước hoặc bằng ngày kết thúc.");
         if (Series != "" && !Regex.IsMatch(Series, @"^[A-Z0-9_-]{1,24}$")) throw new Stop("Ký hiệu không hợp lệ.");
     }
     public static bool ValidTax(string tax) => Regex.IsMatch(tax,@"\A[0-9]{10}(-[0-9]{3})?\z");
-    public bool Includes(Row r) => r.Tax == Tax && r.Date>=From && r.Date<=To && (Series=="" || Series==r.Series || Series==r.Form+r.Series);
-    public override string ToString() => $"{Tax}  ·  {From:dd/MM/yyyy} – {To:dd/MM/yyyy}  ·  {(Series==""?"Tất cả":Series)}";
+    public bool Includes(Row r) => r.Tax == Tax && (Form==""||r.Form==Form) && r.Date>=From && r.Date<=To && (Series=="" || Series==r.Series || Series==r.Form+r.Series);
+    public string Label=>Provider=="MISA"?"MISA meInvoice":"Viettel S-Invoice";
+    public string Channel=>Mode=="File"?"Tệp trên máy":"Đăng nhập Web";
+    public bool SamePeriod(Scope other)=>Tax==other.Tax&&Provider==other.Provider&&From==other.From&&To==other.To&&Series==other.Series&&Form==other.Form;
+    public override string ToString() => $"{Provider} · {Tax}  ·  {From:dd/MM/yyyy} – {To:dd/MM/yyyy}  ·  {(Series==""?"Tất cả":Series)}";
 }
-public record Row(string Tax,string Form,string Series,string Number,DateOnly Date,string Status="",string Ref="",string Source="")
+public record Row(string Tax,string Form,string Series,string Number,DateOnly Date,string Status="",string Ref="",string Source="",string Authority="",string Kind="",Money? Listed=null)
 {
     public string Key => $"{Tax}|{Form}|{Series}|{Number.TrimStart('0')}";
     public bool Valid => Scope.ValidTax(Tax) && Regex.IsMatch(Form,@"^[0-9]{1,3}$") &&
         Regex.IsMatch(Series,@"^[A-Z0-9_-]{1,24}$") && Regex.IsMatch(Number,@"^[0-9]{1,24}$") && Number.TrimStart('0')!="";
     public string Symbol => Form+Series;
     public string Day => Date.ToString("dd/MM/yyyy",CultureInfo.InvariantCulture);
-    public string Hold => Regex.IsMatch(Status,"điều chỉnh|thay thế|đã hủy|đã huỷ|bị hủy|bị huỷ|từ chối|không cấp mã",RegexOptions.IgnoreCase)
-        ? "Trạng thái MISA cần kiểm tra trước khi nhập." : "";
+    public string Hold => Regex.IsMatch(Status+" "+Authority+" "+Kind,"nháp|chờ phát hành|chưa phát hành|phiếu xuất kho|biên lai|điều chỉnh|thay thế|đã hủy|đã huỷ|bị hủy|bị huỷ|từ chối|không cấp mã",RegexOptions.IgnoreCase)
+        ? "Trạng thái phát hành cần kiểm tra trước khi nhập." : "";
 }
 public record Money(string Currency,decimal? Net,decimal? Vat,decimal? Paid,int Lines);
-public record Bill(Row Identity,Money Amounts,string Reason,string Related);
+public record Bill(Row Identity,Money Amounts,string Reason,string Related,string Kind="");
+public record Product(string Code,string Name,string Unit,decimal? Quantity,decimal? Price,decimal? Amount,string Tax,string Nature);
+public record Preview(string Name,string BuyerTax,List<Product> Items);
 public static class Files
 {
     public const int MiB=1024*1024, XmlMax=16*MiB, Max=32*MiB, Entries=200, SourceMax=128*MiB;
@@ -112,7 +121,8 @@ public static class Reader
     static readonly HashSet<string> codes = CultureInfo.GetCultures(CultureTypes.SpecificCultures)
         .Select(c=> {try{return new RegionInfo(c.Name).ISOCurrencySymbol;}catch(ArgumentException){return "";}})
         .Append("VND").Where(c=>c.Length==3 && c!="XXX").ToHashSet();
-    public static Bill Parse(byte[] bytes)
+    public static Bill Parse(byte[] bytes)=>Parse(bytes,out _);
+    public static Bill Parse(byte[] bytes,out Preview detail)
     {
         if(bytes.Length>Files.XmlMax)throw new Stop("XML vượt 16 MiB.");
         if(Files.Pdf(bytes))throw new Stop("Đây là PDF, cần tệp XML.");
@@ -134,8 +144,11 @@ public static class Reader
             var row=new Row(seller,Val(h,"KHMSHDon"),Val(h,"KHHDon").ToUpperInvariant(),Val(h,"SHDon"),d);
             if(!row.Valid)throw new Stop("Thiếu hoặc sai MST, mẫu, ký hiệu hoặc số.");
             if(seller==buyer)throw new Stop("Trùng MST bên bán và bên mua.");
-            if(row.Form is "6" or "7" || Regex.IsMatch(Val(h,"THDon"),"phiếu xuất kho",RegexOptions.IgnoreCase))throw new Stop("Chứng từ ngoài phạm vi hóa đơn bán ra.");
+            if(row.Form is "6" or "7" || Regex.IsMatch(Val(h,"THDon"),"phiếu xuất kho|biên lai|bản nháp",RegexOptions.IgnoreCase))throw new Stop("Chứng từ ngoài phạm vi hóa đơn bán ra.");
             var items=One(b,"DSHHDVu")?.Elements().Where(e=>e.Name.LocalName=="HHDVu").ToArray()??[];
+            var client=One(b,"NMua");
+            detail=new Preview(Val(client,"Ten") is {Length:>0} n?n:Val(client,"HVTNMHang"),buyer,
+                items.Select(i=>new Product(Val(i,"MHHDVu"),Val(i,"THHDVu"),Val(i,"DVTinh"),Num(i,"SLuong"),Num(i,"DGia"),Num(i,"ThTien"),Val(i,"TSuat"),Val(i,"TChat"))).ToList());
             var m=new Money(Val(h,"DVTTe").ToUpperInvariant(),Num(t,"TgTCThue"),Num(t,"TgTThue"),Num(t,"TgTTTBSo"),items.Length);
             var reasons=new List<string>();
             if(!codes.Contains(m.Currency))reasons.Add(m.Currency==""?"Thiếu DVTTe":"Mã tiền tệ cần kiểm tra");
@@ -150,7 +163,10 @@ public static class Reader
                 .Where(v=>Regex.IsMatch(v,@"^[\dA-Za-z/.-]{1,48}$"))).Trim();
             if(refEl!=null || Val(h,"TCHDon") is "2" or "3" || Regex.IsMatch(Val(h,"THDon"),"điều chỉnh|thay thế",RegexOptions.IgnoreCase))
                 reasons.Add("Hóa đơn liên quan, chờ P8 hỗ trợ");
-            return new(row,m,string.Join(" · ",reasons),rel);
+            var nature=Val(refEl,"TCHDon") is {Length:>0} type?type:Val(h,"TCHDon");
+            var kind=nature switch{"2"=>"Thay thế","3"=>"Điều chỉnh",_=>Val(h,"THDon")};
+            if(kind=="")kind=refEl==null?"Hóa đơn":"Liên quan";
+            return new(row,m,string.Join(" · ",reasons),rel,kind);
         }
         catch(Exception e) when(e is XmlException or InvalidOperationException or OverflowException or ArgumentException)
         {throw new Stop("XML không hợp lệ, có DTD, trường trùng hoặc thiếu DLHDon duy nhất.");}

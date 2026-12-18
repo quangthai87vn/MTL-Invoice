@@ -1,6 +1,8 @@
 # MTL Invoice Collector • Hướng dẫn Windows
 
-Dành cho hóa đơn **bán ra** đã phát hành trên MISA meInvoice. Chương trình giữ nguyên byte XML và làm việc với kho riêng theo tài khoản Windows. Không cần cài .NET, Docker, PostgreSQL hoặc Thunderbird.
+**C5 hỗ trợ MISA meInvoice và Viettel S-Invoice.** Xem [C5.md](C5.md) để thử với tệp giả, nhập XML/ZIP, ánh xạ bảng kê và dùng Viettel. Chọn đúng nhà cung cấp và nguồn trước khi thao tác.
+
+Phần dưới hướng dẫn hóa đơn **bán ra** đã phát hành trên MISA meInvoice. Chương trình giữ nguyên byte XML và làm việc với kho riêng theo tài khoản Windows. Không cần cài .NET, Docker, PostgreSQL hoặc Thunderbird.
 
 ## 1. Mở ứng dụng
 
@@ -34,6 +36,6 @@ Dành cho hóa đơn **bán ra** đã phát hành trên MISA meInvoice. Chương
 3. **Kiểm tra gói** chọn cả thư mục kết quả. Có thể kéo thư mục này vào **Kiem-tra-goi.cmd**. Trình kiểm tra đối chiếu bảng kê, từng ZIP và từng XML. Lệnh MTL.Invoice.Collector.exe --verify "đường dẫn thư mục" trả mã 0 nếu khớp và 2 nếu không khớp. Bảng kê không có chữ ký, nên giữ bản gốc ở nơi được bảo vệ.
 4. **Gói chưa đủ** chỉ chứa phần hợp lệ. Xem danh sách thiếu trước khi dùng. Không có XML hợp lệ thì chỉ có báo cáo. Không cộng gộp các loại tiền.
 5. **Chờ kiểm thử với bộ nhập bán ra P8.** P6 kiểm tra MST bên mua. Không chép vào kho mua vào, không dùng Nhập lịch sử P6. Khi P8 sẵn sàng, kiểm tra giới hạn mới, chọn đúng doanh nghiệp và nhập từng ZIP bằng chức năng bán ra. So bản xem trước với CSV theo tiền tệ, xử lý ngoại lệ rồi mới xác nhận. Collector chỉ báo Chờ nhập và không tự xác định đã nhập.
-6. Mục Cấu hình có nút **Đóng phiên MISA**. Thoát ứng dụng cũng đóng phiên tạm.
+6. Mục Cấu hình có nút **Đóng phiên Web**. Thoát ứng dụng cũng đóng phiên tạm.
 
 Bản hiện tại đã thử trên trang mô phỏng. Cần thử danh sách một kỳ ngắn sau đăng nhập thật vì cách đặt tên và bố cục các tài khoản MISA có thể khác nhau.

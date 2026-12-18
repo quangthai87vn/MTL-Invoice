@@ -6,3 +6,10 @@ dist/
 *.zip
 manifest.json
 *.sha256
+**/VIETTEL/
+**/MTL-Collector-Store/
+profiles.json
+*.sqlite*
+doi-chieu.csv
+can-kiem-tra.csv
+__pycache__/

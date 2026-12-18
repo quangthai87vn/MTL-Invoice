@@ -2,7 +2,20 @@ using Microsoft.Playwright;
 namespace Collector;
 
 public record Options(bool ListOnly=false,bool Refresh=false,bool NewOnly=false);
-public class Workflow(Store store,Misa misa,Action<string>? progress=null)
+public interface IPublisher:IAsyncDisposable
+{
+    string Company {get;}
+    string Provider {get;}
+    Task Guard(Scope s,bool choose=false);
+    Task<List<string>> Sections(Scope s);
+    Task Filter(Scope s,string section,bool switchSection,CancellationToken ct);
+    Task<Sheet> ReadPage(Scope s,string source,int page,string last,CancellationToken ct);
+    Task<bool> Next();
+    Task<Arrival> Download(Scope s,Sheet page,Row[] selection,CancellationToken ct);
+    void Bind(Store store,Run run){}
+    void Committed(){}
+}
+public class Workflow(Store store,IPublisher portal,Action<string>? progress=null)
 {
     public static string Message(Exception ex)=>ex switch {
         Stop=>ex.Message,OperationCanceledException=>"Đã dừng. Tiến độ đã lưu.",
@@ -14,12 +27,13 @@ public class Workflow(Store store,Misa misa,Action<string>? progress=null)
     };
     public async Task<Run> Collect(Scope s,Options opt,string? previous,CancellationToken ct)
     {
-        var run=store.Start(s);
+        if(portal.Provider!=s.Provider || s.Mode!="Web")throw new Stop("Chọn đúng nhà cung cấp và mở lại phiên Web.");
+        var run=store.Start(s);portal.Bind(store,run);
         try{
             var prior=previous==null?null:store.Get(previous);
-            if(prior!=null && prior.Scope!=s)throw new Stop("Chọn lại đúng hồ sơ và kỳ trước khi thử lại.");
-            var sections=await misa.Sections(s);
-            var note=sections.Contains("cash")?"Đã duyệt hóa đơn thường và máy tính tiền.":"Chỉ danh sách hiển thị. Không thấy mục HĐ từ máy tính tiền riêng.";
+            if(prior!=null && !prior.Scope.SamePeriod(s))throw new Stop("Chọn lại đúng hồ sơ và kỳ trước khi thử lại.");
+            var sections=await portal.Sections(s);
+            var note=portal.Provider=="VIETTEL"?"Phạm vi hóa đơn đã phát hành hiển thị cho đơn vị đang chọn.":sections.Contains("cash")?"Đã duyệt hóa đơn thường và máy tính tiền.":"Chỉ danh sách hiển thị. Không thấy mục HĐ từ máy tính tiền riêng.";
             var expected=new Dictionary<string,Row>();
             var layout=new Dictionary<(string,int),Sheet>();
             var pendingRefresh=new HashSet<string>();
@@ -27,12 +41,12 @@ public class Workflow(Store store,Misa misa,Action<string>? progress=null)
                 var got=new HashSet<string>();int pages=0;
                 foreach(var source in sections)
                 {
-                    await misa.Filter(s,source,sections.Count>1,ct);
+                    await portal.Filter(s,source,sections.Count>1,ct);
                     int raw=0,index=0,total=-1;string last="";
                     var visited=new HashSet<string>();
                     do{
                         ct.ThrowIfCancellationRequested();
-                        var page=await misa.ReadPage(s,source,++index,last,ct);
+                        var page=await portal.ReadPage(s,source,++index,last,ct);
                         if(!visited.Add(page.Fingerprint) || (total!=-1&&total!=page.Total) || page.Raw==0&&page.Total!=0)
                             throw new Stop("Lặp trang, thay đổi tổng hoặc thiếu dòng.");
                         last=page.Fingerprint;total=page.Total;raw+=page.Raw;pages++;
@@ -57,10 +71,10 @@ public class Workflow(Store store,Misa misa,Action<string>? progress=null)
                             }
                         }
                         if(raw==total){
-                            if(await misa.Next())throw new Stop("Còn trang sau tổng hiển thị. Cần đối soát lại.");
+                            if(await portal.Next())throw new Stop("Còn trang sau tổng hiển thị. Cần đối soát lại.");
                             break;
                         }
-                        if(!await misa.Next())throw new Stop("Thiếu nút trang tiếp theo.");
+                        if(!await portal.Next())throw new Stop("Thiếu nút trang tiếp theo.");
                     }while(true);
                 }
                 if(pass>0 && (pages!=layout.Count||!got.SetEquals(expected.Keys)))throw new Stop("Thiếu trang hoặc khóa thay đổi.");
@@ -70,7 +84,11 @@ public class Workflow(Store store,Misa misa,Action<string>? progress=null)
                 throw new Stop("Danh sách mới thiếu khóa của lần trước. Kiểm tra phạm vi, bắt đầu lượt mới nếu thay đổi là đúng.");
             if(!opt.ListOnly)await Walk(1);
             await Walk(2);
-            var count=store.Check(run).Count(e=>e.Status=="Thiếu");
+            var checkedRows=store.Check(run);
+            var count=checkedRows.Count(e=>e.Status=="Thiếu");
+            if(!opt.ListOnly&&s.Provider=="VIETTEL")
+                foreach(var row in checkedRows.Where(e=>e.Status=="Thiếu"))
+                    store.Log(run.Id,row.Row.Key,"","Chưa nhận được XML từ Viettel · "+row.Issue+". Kiểm tra quyền tải hoặc bổ sung tệp.");
             var state=opt.ListOnly?"Đã lập danh sách":count>0?$"Thiếu {count} XML":"Đã đối chiếu";
             foreach(string k in pendingRefresh)store.Log(run.Id,k,"","Chưa kiểm tra lại được phiên bản.");
             if(pendingRefresh.Count!=0)state="Cần kiểm tra phiên bản";
@@ -93,14 +111,15 @@ public class Workflow(Store store,Misa misa,Action<string>? progress=null)
             var selected=rows.ToDictionary(r=>r.Key);
             var received=new HashSet<string>();
             try{
-                var a=await misa.Download(run.Scope,page,rows,ct);
-                foreach(var r in rows.Where(r=>a.Failed.Contains(r.Number)))store.Log(run.Id,r.Key,"","MISA báo lỗi tải.",attempt);
+                var a=await portal.Download(run.Scope,page,rows,ct);
+                foreach(var r in rows.Where(r=>a.Failed.Contains(r.Number)))store.Log(run.Id,r.Key,"",run.Scope.Provider+" báo lỗi tải.",attempt);
                 int before=store.Receipts(run.Id).Count;
                 store.Receive(run,a.Bytes,selected,attempt);
+                portal.Committed();
                 var receipts=store.Receipts(run.Id);
                 foreach(var item in receipts.Take(receipts.Count-before))
                     if(item.Key!=""){received.Add(item.Key);refresh.Remove(item.Key);}
-            }catch(Transient){await misa.Guard(run.Scope);}
+            }catch(Transient){await portal.Guard(run.Scope);}
             catch{store.EndBatch(id,"Gián đoạn");throw;}
             rows=rows.Where(r=>!received.Contains(r.Key)).ToArray();
             store.EndBatch(id,rows.Length==0?"Đã nhận":$"Thiếu {rows.Length}");

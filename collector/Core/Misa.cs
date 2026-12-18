@@ -9,7 +9,7 @@ namespace Collector;
 public record Sheet(string Source,int Page,int Total,int Limit,List<Row> Rows,int Raw,string Fingerprint);
 public record Arrival(byte[] Bytes,string[] Failed);
 public sealed class Transient : Exception;
-public sealed class Misa : IAsyncDisposable
+public sealed class Misa : IPublisher
 {
     public const string Address="https://app3.meinvoice.vn/v3/";
     static readonly string Script=new StreamReader(typeof(Misa).Assembly.GetManifestResourceStream("Surface.js")!).ReadToEnd();
@@ -25,6 +25,7 @@ public sealed class Misa : IAsyncDisposable
     int inFlight;
     volatile bool restricted;
     public string Company {get;private set;}="";
+    public string Provider=>"MISA";
     public static Task<Misa> Open()=>Launch(null);
     public static async Task Smoke(){
         await using var sim=await Launch("<!doctype html><html lang=vi><title>offline</title></html>");

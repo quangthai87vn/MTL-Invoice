@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
+    <EmbeddedResource Include="Viettel.js" LogicalName="Viettel.js" />
     <EmbeddedResource Include="Surface.js" LogicalName="Surface.js" />
     <PackageReference Include="Microsoft.Playwright" Version="1.66.0" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.16" />

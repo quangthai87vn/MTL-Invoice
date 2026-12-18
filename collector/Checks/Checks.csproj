@@ -2,6 +2,6 @@
   <PropertyGroup><OutputType>Exe</OutputType></PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Core/Core.csproj" />
-    <None Update="misa.html" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="misa.html;viettel.html" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

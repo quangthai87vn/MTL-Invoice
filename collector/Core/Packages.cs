@@ -7,29 +7,29 @@ using System.Text.RegularExpressions;
 namespace Collector;
 
 public record Part(string Name,string Sha256,int Count,long Size);
-public record Detail(Row Invoice,string Status,string Reason,Money? Amounts,string Hash,string Package,string Related,string[]? Versions);
+public record Detail(Row Invoice,string Status,string Reason,Money? Amounts,string Hash,string Package,string Related,string[]? Versions,string[]? Origins=null,string Kind="",string XmlNumber="");
 public record Manifest(string Format,string Run,Scope Scope,bool ListVerified,string Note,bool NewOnly,string Status,
-    string Import,string Compatibility,List<Part> Parts,List<Detail> Details,List<Receipt> Exceptions);
+    string Import,string Compatibility,List<Part> Parts,List<Detail> Details,List<Receipt> Exceptions,Counts? Counts=null,List<Comparison>? Comparison=null);
 public static class Packages
 {
-    public const string Wait="Chờ kiểm thử với bộ nhập bán ra P8";
+    public const string Wait="Chờ kiểm thử nhập bán ra";
     public static string Cell(object? o)
     {
         string v=Convert.ToString(o,CultureInfo.InvariantCulture)??"";
         v=v.Replace('\r',' ').Replace('\n',' ').Replace('\t',' ');
-        if(o is string && (v.TrimStart().FirstOrDefault() is '=' or '+' or '-' or '@' || Regex.IsMatch(v,"^0[0-9]")))v="'"+v;
+        if(o is string && (v.TrimStart().FirstOrDefault() is '=' or '+' or '-' or '@' || Regex.IsMatch(v,"^0[0-9]{1,23}(-[0-9]{3})?$")))v="'"+v;
         return "\""+v.Replace("\"","\"\"")+"\"";
     }
     static void Csv(string path,IEnumerable<Detail> rows,IEnumerable<Receipt> errors)
     {
         using var writer=new StreamWriter(path,false,new UTF8Encoding(true));
         void Write(params object?[] cells)=>writer.WriteLine(string.Join(",",cells.Select(Cell)));
-        Write("MST bán","Mẫu","Ký hiệu","Số","Ngày","Trạng thái MISA","Mã tham chiếu","Kết quả","Lý do","Tiền tệ","Dòng","Trước thuế","Thuế","Thanh toán","Liên quan","SHA-256","Gói");
+        Write("MST bán","Mẫu","Ký hiệu","Số","Ngày","Trạng thái phát hành","Mã tham chiếu","Kết quả","Lý do","Tiền tệ","Dòng","Trước thuế","Thuế","Thanh toán","Liên quan","SHA-256","Gói","Phản hồi CQT","Loại chứng từ","Nguồn","Tiền tệ bảng kê","Trước thuế bảng kê","Thuế bảng kê","Thanh toán bảng kê","Số XML gốc","Khóa so khớp");
         foreach(var d in rows){
             var r=d.Invoice; var a=d.Amounts;
-            Write(r.Tax,r.Form,r.Series,r.Number,r.Day,r.Status,r.Ref,d.Status,d.Reason,a?.Currency,a?.Lines,a?.Net,a?.Vat,a?.Paid,d.Related,d.Versions==null?d.Hash:string.Join(" ",d.Versions),d.Package);
+            Write(r.Tax,r.Form,r.Series,r.Number,r.Day,r.Status==""?"Chưa xác định":r.Status,r.Ref,d.Status,d.Reason,a?.Currency,a?.Lines,a?.Net,a?.Vat,a?.Paid,d.Related,d.Versions==null?d.Hash:string.Join(" ",d.Versions),d.Package,r.Authority==""?"Chưa xác định":r.Authority,d.Kind,string.Join(", ",d.Origins??[]),r.Listed?.Currency,r.Listed?.Net,r.Listed?.Vat,r.Listed?.Paid,d.XmlNumber,r.Key);
         }
-        foreach(var e in errors)Write("","","",e.Key,"","","","Lần nhận "+e.Attempt,e.Reason,"","","","","","",e.Hash,"");
+        foreach(var e in errors)Write("","","",e.Key,"","","","Lần nhận "+e.Attempt,e.Reason,"","","","","","",e.Hash,"","","","","","","","","","");
     }
     public static string Create(Store db,string id,bool onlyNew=false,CancellationToken ct=default)
     {
@@ -46,7 +46,7 @@ public static class Packages
         {
             ct.ThrowIfCancellationRequested();
             if(subset.Count==0)return;
-            string name=$"MTL-MISA-BANRA_{run.Scope.Tax}_{run.Scope.From:yyyyMMdd}_{run.Scope.To:yyyyMMdd}_part{parts.Count+1:000}.zip";
+            string name=$"MTL-{run.Scope.Provider}-BANRA_{run.Scope.Tax}_{run.Scope.From:yyyyMMdd}_{run.Scope.To:yyyyMMdd}_part{parts.Count+1:000}.zip";
             using var ms=new MemoryStream();
             using(var zip=new ZipArchive(ms,ZipArchiveMode.Create,true))
             foreach(var e in subset)
@@ -76,11 +76,12 @@ public static class Packages
         }
         Emit(current);
         var details=entries.Select(e=>new Detail(e.Row,e.Status,e.Reason,e.Amounts,e.Hash,locations.GetValueOrDefault(e.Row.Key,""),
-            e.Related,e.Status=="Xung đột"?db.Versions(run,e.Row.Key).ToArray():null)).ToList();
+            e.Related,e.Status=="Xung đột"?db.Versions(run,e.Row.Key).ToArray():null,
+            e.Hash==""?null:db.Origins(run.Scope.Tax,e.Hash).ToArray(),e.Type,e.XmlNumber)).ToList();
         string state=chosen.Length==0?"Chưa đủ dữ liệu · không tạo ZIP":
-            !run.Complete || entries.Any(e=>!e.Ready) || errors.Any(e=>e.Key=="" && e.Hash!="")?"Gói chưa đủ":
+            !run.Complete || entries.Any(e=>!e.Ready) || errors.Any(e=>e.Key=="" && !Store.IsExtra(e))?"Gói chưa đủ":
             onlyNew?"Đã tạo gói · chỉ XML mới":"Đã tạo gói";
-        var m=new Manifest("MTL-C4-1",id,run.Scope,run.Complete,run.Note,onlyNew,state,chosen.Length>0?"Chờ nhập":"Chưa có gói",Wait,parts,details,errors);
+        var m=new Manifest("MTL-C4-1",id,run.Scope with{Portal=""},run.Complete,run.Note,onlyNew,state,chosen.Length>0?"Chờ nhập":"Chưa có gói",Wait,parts,details,errors,db.CountRun(run,entries),Store.Totals(entries));
         File.WriteAllText(Path.Combine(temp,"manifest.json"),JsonSerializer.Serialize(m,new JsonSerializerOptions{WriteIndented=true}));
         Csv(Path.Combine(temp,"doi-chieu.csv"),details,[]);
         Csv(Path.Combine(temp,"can-kiem-tra.csv"),details.Where(e=>e.Reason!=""),errors);
@@ -104,8 +105,9 @@ public static class Packages
         foreach(var part in m.Parts)
         {
             ct.ThrowIfCancellationRequested();
-            if(!Regex.IsMatch(part.Name,@"^MTL-MISA-BANRA_[0-9-]+_[0-9]{8}_[0-9]{8}_part[0-9]{3,}\.zip$"))
+            if(!Regex.IsMatch(part.Name,@"^MTL-(?:MISA|VIETTEL)-BANRA_[0-9-]+_[0-9]{8}_[0-9]{8}_part[0-9]{3,}\.zip$"))
                 throw new Stop("Tên gói không an toàn.");
+            if(!part.Name.StartsWith($"MTL-{m.Scope.Provider}-BANRA_{m.Scope.Tax}_{m.Scope.From:yyyyMMdd}_{m.Scope.To:yyyyMMdd}_part",StringComparison.Ordinal))throw new Stop("Gói sai nhà cung cấp hoặc kỳ.");
             string path=Path.Combine(folder,part.Name);
             if(File.GetAttributes(path).HasFlag(FileAttributes.ReparsePoint))throw new Stop("Không hỗ trợ liên kết.");
             var bytes=Files.Read(path,Files.Max);
@@ -117,8 +119,8 @@ public static class Packages
             {
                 var b=Reader.Parse(xml[i]); var r=b.Identity;string hash=Files.Sha(xml[i]);
                 if(!seen.Add(r.Key) || !m.Scope.Includes(r) || b.Reason!="" || z.Entries[i].FullName!=hash+".xml" ||
-                    !included.TryGetValue(r.Key,out var d) || d.Invoice.Date!=r.Date || d.Hash!=hash || d.Package!=part.Name ||
-                    d.Invoice.Hold!="" || d.Reason!="" || d.Amounts!=b.Amounts) throw new Stop("XML sai khóa, sai kỳ, trùng hoặc khác bảng kê.");
+                    !included.TryGetValue(r.Key,out var d) || d.Invoice.Date!=r.Date || !string.IsNullOrEmpty(d.XmlNumber)&&d.XmlNumber!=r.Number || d.Hash!=hash || d.Package!=part.Name ||
+                    Store.Compare(d.Invoice.Listed,b.Amounts)!="" || d.Invoice.Hold!="" || d.Reason!="" || d.Amounts!=b.Amounts) throw new Stop("XML sai khóa, sai kỳ, trùng hoặc khác bảng kê.");
             }
         }
         if(!seen.SetEquals(included.Keys))throw new Stop("Thiếu XML so với bảng kê.");

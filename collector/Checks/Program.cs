@@ -4,7 +4,7 @@ using System.IO.Compression;
 using System.Text;
 using System.Text.Json;
 
-class Program
+partial class Program
 {
     const string Tax="0000000001-001";
     static readonly Scope S=new("Công ty mô phỏng",Tax,new(2026,5,1),new(2026,5,31));
@@ -40,6 +40,7 @@ class Program
         throw new Exception("FAIL "+label);
     }
     static async Task Main(string[] args){
+        if(args is ["c5",var output]){await C5(output);return;}
         if(args is ["inspect"]){await Live.Run();return;}
         if(args.Length==2&&args[0]=="verify"){Console.WriteLine("verified "+Packages.Verify(args[1]));return;}
         var folder=Path.Combine(Path.GetTempPath(),"MTL-collector-test-"+Guid.NewGuid().ToString("N"));
