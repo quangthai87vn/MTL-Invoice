@@ -70,13 +70,17 @@ public record Invoice(string Seller, string Tax, string Number, string Series, D
         return buffer.ToArray();
     }
 
-    public static List<(Invoice Bill, byte[] Bytes)> Unpack(byte[] data)
+    public static List<(Invoice Bill, byte[] Bytes)> Unpack(byte[] data) => Unpack(data,null);
+
+    // Web intake retains incomplete XML separately. Existing callers still receive parsed bills only.
+    internal static List<(Invoice Bill, byte[] Bytes)> Unpack(byte[] data, Action<byte[]>? incomplete)
     {
         var results = new List<(Invoice, byte[])>();
         if (data.Length > PackageLimit) return results;
         if (!data.AsSpan().StartsWith("PK\x03\x04"u8))
         {
             if (Parse(data) is { } bill) results.Add((bill, data));
+            else if (data.Length <= Limit) incomplete?.Invoke(data);
             return results;
         }
         using var archive = new ZipArchive(new MemoryStream(data, false), ZipArchiveMode.Read);
@@ -91,6 +95,7 @@ public record Invoice(string Seller, string Tax, string Number, string Series, D
             raw.CopyTo(buffer);
             var bytes = buffer.ToArray();
             if (Parse(bytes) is { } bill) results.Add((bill, bytes));
+            else incomplete?.Invoke(bytes);
         }
         return results;
     }

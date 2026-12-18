@@ -1,24 +1,27 @@
 const assert=require("node:assert/strict"),fs=require("node:fs");
-const base="http://localhost:8080/api/";
-let cookie="";
-async function req(path,body,expected=200){
-  const r=await fetch(base+path,{method:body?"POST":"GET",headers:{"Content-Type":"application/json","X-MTL":"1",Cookie:cookie},body:body?JSON.stringify(body):undefined});
-  if(r.headers.has("set-cookie"))cookie=r.headers.get("set-cookie").split(";")[0];
-  assert.equal(r.status,expected,path+" returned "+r.status);
-  if(r.headers.get("content-type")?.includes("application/json"))return r.json();
-  return Buffer.from(await r.arrayBuffer());
-}
+const {base,session}=require("./session.cjs");
+const client=session(), req=client.request;
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
-async function idle(){
-  for(let i=0;i<100;i++){let s=await req("state");if(!s.busy)return s;await wait(200);}
+async function idle(previous){
+  for(let i=0;i<300;i++){
+    const s=await req("state");
+    if(!s.busy && (previous===undefined || s.revision!==previous))return s;
+    await wait(200);
+  }
   throw Error("scan did not finish");
 }
 (async()=>{
- await req("state",null,401);await req("excel",null,401);
- await req("login",{password:"wrong"},401);
- await req("login",{password:"fixture-web-only-Docker-test-321"});
- assert.equal((await fetch(base+"scan",{method:"POST",headers:{Cookie:cookie}})).status,403);
+ for(const path of ["state","excel","excel?account=alpha@example.org","xml/unknown"])
+   await req(path,null,401);
+ for(const path of ["search","export","scan","schedule","accounts","switch","v2/auth/logout"])
+   await req(path,{},401);
+ await client.refresh();
+ await req("v2/auth/login",{email:"root@example.org",password:"wrong"},401);
+ await req("login",{password:"fixture-web-only-Docker-test-321"},404);
+ await client.login();
+ assert.equal((await fetch(base+"scan",{method:"POST",headers:{Cookie:client.cookie()}})).status,403);
  let s=await idle();
+ if(process.argv.includes("--p0"))return require("./p0-check.cjs")(req,idle,s);
  if(!process.argv.includes("--restart")){
     await req("schedule",{automatic:false,from:"2026-01-01",portals:"off",minutes:1});
     for(const name of ["alpha","beta","empty"]){
@@ -26,7 +29,7 @@ async function idle(){
         await req("accounts",{address,host:"imap.test",user:address,port:993,password:"fixture-mail-secret",enabled:true});
     }
     await req("schedule",{automatic:true,from:"2026-01-01",portals:"off",minutes:1});
-    await wait(300);
+    await idle(s.revision);
  }
  s=await idle();
  if(process.argv.includes("--paused")){
@@ -56,8 +59,8 @@ async function idle(){
     console.log("PASS manual mode, snapshot, mailbox Excel, XML and filters");
     return;
  }
- await req("scan",{},202);await wait(300);s=await idle();
+ await req("scan",{},202);s=await idle(s.revision);
  assert.equal(s.summary.created,0);assert.equal(s.summary.excel.updated,false);
  assert(s.accounts.every(a=>a.report.excel.updated===false));
  console.log("PASS IMAP TLS, login, CSRF, 3 accounts, duplicate, XML, filters, Excel, review and rescan");
-})().catch(e=>{console.error(e.message);process.exitCode=1;});
+})().catch(e=>{console.error(e.stack);process.exitCode=1;});

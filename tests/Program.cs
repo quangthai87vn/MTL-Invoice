@@ -55,7 +55,7 @@ if (args.Contains("--sync-all") || args.Contains("--inventory-all"))
 if (args.Contains("--excel"))
     Console.WriteLine(InvoiceWorkbook.Update(Path.GetFullPath("Hoa don XML")));
 
-if(args.Length == 0) { await Scenarios.Offline(); ExcelCases.Run(); }
+if(args.Length == 0) { await Scenarios.Offline(); ExcelCases.Run(); PreservationCases.Run(); }
 if(args.Contains("--render")) {
  var thread=new Thread(Scenarios.Render);
  thread.SetApartmentState(ApartmentState.STA);thread.Start();thread.Join();

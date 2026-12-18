@@ -8,25 +8,19 @@ function notice(text){
   clearTimeout(noticeTimer);noticeTimer=setTimeout(()=>toast.hidden=true,4500);
 }
 function loginScreen(){
-  signed=false;state=null;rev=undefined;serial++;
-  clearEdit();
-  document.querySelectorAll("dialog[open]").forEach(d=>d.close());
-  $("dashboard").hidden=true;$("login").hidden=false;$("password").value="";
-  ["rows","boxes","goods","description"].forEach(id=>$(id).replaceChildren());
+  signed=false; location.replace("/");
 }
 async function request(url,body,blob=false){
-  const reply=await fetch("/api/"+url,body===undefined?{}:{method:"POST",headers:{"Content-Type":"application/json","X-MTL":"1"},body:JSON.stringify(body)});
-  if(reply.status===401){loginScreen();throw new Error(url==="login"?"Mật khẩu không đúng.":"");}
+  const token=body===undefined ? "" : (await request("v2/auth/csrf")).token;
+  const reply=await fetch("/api/"+url,body===undefined?{}:{method:"POST",headers:{"Content-Type":"application/json","X-CSRF":token},body:JSON.stringify(body)});
+  if(reply.status===401||reply.status===403){loginScreen();throw new Error(url==="login"?"Mật khẩu không đúng.":"");}
   if(reply.status===429)throw new Error("Hãy đợi một phút rồi đăng nhập lại.");
   if(!reply.ok){const msg=await reply.json().catch(()=>null);throw new Error(typeof msg==="string"?msg:"Không hoàn tất yêu cầu. Kiểm tra lại dữ liệu.");}
   if(blob)return reply.blob();
   return reply.json().catch(()=>null);
 }
 window.addEventListener("unhandledrejection",e=>{e.preventDefault();if(e.reason?.message)notice(e.reason.message);});
-$("signin").onsubmit=async e=>{
-  e.preventDefault();await request("login",{password:$("password").value});$("password").value="";await refresh(true);
-};
-$("logout").onclick=async()=>{await request("logout",{});loginScreen();location.reload();};
+$("logout").onclick=async()=>{await request("v2/auth/logout",{});loginScreen();};
 const time=t=>new Date(t).toLocaleTimeString("vi-VN",{hour:"2-digit",minute:"2-digit"});
 function source(){
   const id=$("account").value,box=state.accounts.find(a=>a.address===id);
@@ -40,7 +34,7 @@ function source(){
 }
 async function refresh(force=false){
   const s=await request("state");
-  state=s;signed=true;$("login").hidden=true;$("dashboard").hidden=false;
+  state=s;signed=true;$("dashboard").hidden=false;
   $("scan").disabled=s.busy||!s.accounts.some(a=>a.enabled);
   $("status").textContent=s.busy?(s.progress||"Đang chuẩn bị…"):
     [s.progress,s.last?"Lượt gần nhất "+time(s.last):"",s.next?"Tự quét lúc "+time(s.next):s.automatic?"Tự quét mỗi "+s.minutes+" phút":"Đã tắt tự quét"].filter(Boolean).join("  ·  ");
@@ -171,5 +165,5 @@ $("addForm").onsubmit=async e=>{
   await request("accounts",{address:f.address.value.trim(),host:f.host.value.trim(),port:993,user:f.user.value.trim()||f.address.value.trim(),password:f.secret.value,enabled:true});
   clearEdit();await refresh(true);notice("Đã lưu hộp thư. Kiểm tra trạng thái sau khi quét.");
 };
-refresh(true);
+request("v2/me").then(me=>me.superAdmin?refresh(true):loginScreen());
 setInterval(()=>{if(signed)refresh();},4000);

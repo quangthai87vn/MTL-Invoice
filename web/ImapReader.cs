@@ -18,6 +18,10 @@ internal sealed class Vault
 {
     public readonly string Root;
     public readonly string Archive;
+    public string Seal(Guid company, Guid box, string purpose, string secret) =>
+        provider.CreateProtector($"mtl.v2.{company:N}.{box:N}.{purpose}").Protect(secret);
+    public string Open(Guid company, Guid box, string purpose, string secret) =>
+        provider.CreateProtector($"mtl.v2.{company:N}.{box:N}.{purpose}").Unprotect(secret);
     private readonly IDataProtectionProvider provider;
     public Vault(IDataProtectionProvider keys)
     {

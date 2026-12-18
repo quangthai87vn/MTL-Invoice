@@ -4,28 +4,31 @@ MTL Invoice thu thập hóa đơn điện tử đầu vào, giữ nguyên tệp 
 
 | Phiên bản | Cách lấy thư | Hướng dẫn |
 |---|---|---|
-| **Web trên Docker** | Đọc trực tiếp nhiều hộp thư qua IMAP TLS 993, chạy nền trên Ubuntu hoặc Docker Desktop | [Cài đặt, cập nhật và sao lưu](docs/DOCKER.md) |
+| **Web trên Docker** | Đọc trực tiếp nhiều hộp thư qua IMAP TLS 993, chạy nền trên Ubuntu hoặc Docker Desktop | [Cài đặt, cập nhật và vận hành trên Ubuntu](docs/UBUNTU.md) |
 | **Windows 1.5** | Đọc thư đã đồng bộ trong Thunderbird trên Windows x64 | [Vận hành trên Windows](docs/VAN-HANH.md) |
 
-## Chạy bản Web trên Ubuntu
+## Web đa doanh nghiệp P0–P5
 
-Trên Ubuntu x86-64 có Git, Docker Engine và Docker Compose hỗ trợ `--wait`, chạy lần đầu bằng tài khoản có quyền dùng Docker.
+**Máy chủ Ubuntu có Docker** · [Cài mới từ GitHub](docs/UBUNTU.md#cai-moi) · [Chuyển kho trước P1](docs/UBUNTU.md#kho-cu) · [Sao lưu](docs/UBUNTU.md#sao-luu) · [Cập nhật](docs/UBUNTU.md#cap-nhat) · [Phục hồi](docs/UBUNTU.md#phuc-hoi)
 
-```sh
-git clone --branch main https://github.com/quangthai87vn/MTL-Invoice.git "$HOME/mtl-invoice" &&
-cd "$HOME/mtl-invoice" &&
-sh deploy/start.sh
+> Nếu máy cũ có `.local/web_password` hoặc chỉ dùng mật khẩu Web chung, giữ nguyên bộ cài và dựng P5 song song. Không cập nhật trực tiếp bằng `git pull` hoặc `deploy/update.sh` lên kho cũ. Bản mới cần PostgreSQL, tài khoản cá nhân và bước xác nhận nguồn lịch sử theo MST.
+
+[Báo cáo P0](docs/P0.md) và [bảng đối chiếu dữ liệu](docs/P0-DU-LIEU.md) mô tả mốc trước khi chuyển đổi.
+
+Xem [nghiệm thu và thí điểm một công ty P5](docs/P5.md), [giao diện và kiểm thử P4](docs/P4.md), [sổ hóa đơn, đối soát và xuất Excel P3](docs/P3.md), [đồng bộ và nhập lịch sử P2](docs/P2.md), [tài khoản P1](docs/P1.md) và [Docker](docs/DOCKER.md). Sổ mới tách theo công ty, kiểm tra MST bên mua và giữ XML gốc. Chỉ Super Admin được cấu hình IMAP, duyệt nguồn cũ và truy cập **Kho hóa đơn chung**. Windows và kho chung vẫn dùng bộ xuất Excel hiện hữu. P3 xuất toàn bộ kết quả lọc, toàn công ty hoặc từng hộp thư đúng quyền, tách tệp theo tiền tệ. Chưa triển khai production.
+
+Để kiểm thử trên Docker Desktop tại Windows với dữ liệu giả, chạy từng lệnh từ thư mục repo.
+
+```powershell
+.\integration\test.ps1 -P4
+.\integration\test.ps1 -P2
+.\integration\test.ps1 -P1
+.\integration\test.ps1
+.\integration\test.ps1 -P0 -Demo
+.\integration\test.ps1 -P5
 ```
 
-Web chỉ lắng nghe tại `127.0.0.1:5188` trên máy chủ. Mật khẩu quản trị được tạo trong `.local/web_password`. Xem [cách truy cập qua SSH](docs/DOCKER.md#truy-cap) rồi vào **Cấu hình** để thêm hộp thư. Mặc định bản Web chỉ lấy tệp đính kèm. Chọn thêm MISA hoặc các cổng tra cứu khác nếu cần.
-
-Khi đã có bản mới trên GitHub, [cập nhật tại thư mục đã cài](docs/DOCKER.md#cap-nhat). Script sao lưu dữ liệu và giữ lại image cũ để quay lui.
-
-```sh
-cd "$HOME/mtl-invoice" &&
-git pull --ff-only origin main &&
-sh deploy/update.sh
-```
+Xem [điều kiện kiểm thử](docs/PHAT-TRIEN.md) về Python, HTML ngoại tuyến và gói nguồn P4 đúng mã băm. Bài `-P5` cần gói P4 lưu riêng, không đi kèm bản Git.
 
 ## Bản Windows với Thunderbird
 
@@ -65,7 +68,8 @@ Mỗi tệp Excel có hai sheet **Hóa đơn** và **Hàng hóa**, sắp theo ng
 
 | Tài liệu | Nội dung |
 |---|---|
-| [Web và Docker trên Ubuntu](docs/DOCKER.md) | Cài từ GitHub hoặc tệp nén, kết nối IMAP, truy cập từ xa, cập nhật và khôi phục |
+| [Máy chủ Ubuntu](docs/UBUNTU.md) | Cài từ GitHub, chuyển kho cũ, vận hành hằng ngày, cập nhật và quay lui |
+| [Docker Desktop và gói nguồn](docs/DOCKER.md) | Cài từ tệp nén, IMAP, truy cập từ xa, sao lưu và khôi phục |
 | [Vận hành và xử lý sự cố](docs/VAN-HANH.md) | Thiết lập, chọn hộp thư, lịch quét, lọc, đối chiếu, sao lưu và phục hồi |
 | [Dữ liệu Excel](docs/EXCEL.md) | Ánh xạ từng cột từ XML, cách tính tổng, hóa đơn trùng và hóa đơn đến muộn |
 | [Phát triển](docs/PHAT-TRIEN.md) | Biên dịch, kiểm thử ngoại tuyến, đóng gói, cấu trúc mã và các lệnh chẩn đoán |

@@ -2,6 +2,14 @@
 !web/
 web/**
 !web/*.cs
+!web/Access/
+!web/Access/*.cs
+!web/Intake/
+!web/Intake/*.cs
+!web/Books/
+!web/Books/*.cs
+!web/Migrations/
+!web/Migrations/*.cs
 !web/*.csproj
 !web/packages.lock.json
 !web/wwwroot/

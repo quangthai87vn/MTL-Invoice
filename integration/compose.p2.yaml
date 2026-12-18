@@ -1,0 +1,4 @@
+services:
+  web:
+    volumes:
+      - ./.work/${COMPOSE_PROJECT_NAME}/history:/history:ro

@@ -1,6 +1,26 @@
 name: mtl-invoice
 services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    networks: [private]
+    environment:
+      POSTGRES_DB: invoice
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_owner
+    secrets: [db_owner, db_password]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./deploy/init-db.sh:/docker-entrypoint-initdb.d/01-invoice.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL","pg_isready -h 127.0.0.1 -U postgres -d invoice"]
+      interval: 3s
+      timeout: 4s
+      retries: 30
   web:
+    depends_on:
+      db:
+        condition: service_healthy
+    networks: [default, private]
     image: mtl-invoice-web:${MTL_TAG:-local}
     build:
       context: .
@@ -11,13 +31,14 @@ services:
       - "127.0.0.1:${MTL_PORT:-5188}:8080"
     environment:
       MTL_SECURE_COOKIE: "${MTL_SECURE_COOKIE:-false}"
+      MTL_TRUSTED_PROXY: "${MTL_TRUSTED_PROXY:-}"
       MTL_IMAP_HOST: "${MTL_IMAP_HOST:-}"
       MTL_IMAP_ACCOUNTS: "${MTL_IMAP_ACCOUNTS:-}"
     volumes:
       - data:/data
       - keys:/keys
     secrets:
-      - web_password
+      - db_password
     security_opt:
       - no-new-privileges:true
       - seccomp=./deploy/chromium-seccomp.json
@@ -37,6 +58,12 @@ services:
 volumes:
   data:
   keys:
+  pgdata:
+networks:
+  private:
+    internal: true
 secrets:
-  web_password:
-    file: ./.local/web_password
+  db_owner:
+    file: ./.local/db_owner
+  db_password:
+    file: ./.local/db_password

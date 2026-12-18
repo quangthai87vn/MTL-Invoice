@@ -5,6 +5,12 @@
 .work/
 .local/
 backups/
+*.dump
+/compose.override.yaml
+/compose.override.yml
+# Locally supplied originals. The public demo for offline tests is in integration/fixtures.
+/docs/giai doan 1/MTL-Invoice-Demo.html
+/docs/giai doan 1/MTL-Invoice-Ke-hoach-Codex.md
 *.tar.gz
 *.tar.gz.sha256
 web-data/

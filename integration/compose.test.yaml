@@ -1,6 +1,8 @@
 services:
   mock:
     image: mtl-invoice-web:${MTL_TAG:-local}
+    environment:
+      MTL_TEST_SUITE: ${MTL_TEST_SUITE:-basic}
     entrypoint: ["sh","/fixture/start.sh"]
     volumes:
       - ./integration:/fixture:ro
@@ -14,7 +16,9 @@ services:
       timeout: 2s
       retries: 15
   web:
+    ports: !reset []
     environment:
+      MTL_TRUSTED_PROXY: ""
       SSL_CERT_FILE: /fixture-certs/ca.crt
       MTL_IMAP_HOST: imap.test
       MTL_IMAP_ACCOUNTS: alpha@example.org,beta@example.org,empty@example.org,new@example.org
@@ -27,8 +31,10 @@ services:
 volumes:
   certs:
 secrets:
-  web_password:
-    file: ./.work/imap-test-secret
+  db_owner:
+    file: ./.work/${COMPOSE_PROJECT_NAME}/db_owner
+  db_password:
+    file: ./.work/${COMPOSE_PROJECT_NAME}/db_password
 networks:
   default:
     internal: true

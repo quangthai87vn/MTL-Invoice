@@ -1,0 +1,122 @@
+#metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin-bottom:18px}
+#metrics:empty{display:none}
+.metric{padding:17px 15px;display:flex;align-items:center;gap:12px}
+.metric p{font-size:13px;margin-bottom:4px}
+.metric strong{display:block;font-size:clamp(16px,1.45vw,22px);letter-spacing:-.4px;line-height:1.35}
+.metric strong span{display:block}
+.metric strong small{display:inline;font-size:13px;letter-spacing:0}
+.metric>span{display:grid;place-items:center;width:39px;height:39px;flex:none;background:var(--sky);color:var(--blue);border-radius:9px}
+.metric>span svg{width:21px;height:21px}
+.metric:nth-child(2)>span{background:#f2edff;color:#7746bf}
+.dark .metric:nth-child(2)>span{background:#362955;color:#ccb0fe}
+.metric:nth-child(3)>span{background:var(--mint);color:var(--ok)}
+.metric:nth-child(4)>span,.need,#book .chosen{background:var(--pale);color:var(--hot)}
+.tabs,.toolbar,#tools,#omitted{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.tabs,.toolbar{padding:0 16px;border-bottom:1px solid var(--line)}
+.tabs{gap:17px;scroll-margin-top:70px}
+.tabs button{font-size:14px;padding:14px 4px;font-weight:500;color:var(--muted);border:0;border-bottom:3px solid transparent;border-radius:0;background:none}
+.tabs button span{font-size:12px;font-weight:600;background:var(--soft);border-radius:20px;padding:3px 8px}
+.tabs button[aria-pressed=true]{color:var(--hot);font-weight:600;border-color:var(--red)}
+.tabs button[aria-pressed=true] span{background:var(--pale)}
+.toolbar{padding:13px 16px;justify-content:space-between}
+.lookup{flex:1 1 260px;max-width:455px;position:relative;display:flex;align-items:center}
+.lookup svg{position:absolute;left:12px;color:var(--muted)}
+.lookup input{width:100%;padding-left:39px}
+.applied{padding:9px 16px;font-size:13px;border-bottom:1px solid var(--line)}
+#list[aria-busy=true]{opacity:.6;pointer-events:none}
+#book tbody tr{cursor:pointer}
+#book th .link{color:inherit;padding:0;min-height:0;font:inherit}
+#book .invoices td:nth-child(2) button{padding:0;min-height:0}
+#book .vendor{min-width:0}
+#book .vendor span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}
+#book .pages button{min-width:34px;min-height:34px;padding:4px 7px}
+#book .pages button[aria-current]{background:var(--pale);color:var(--hot);border-color:var(--hot)}
+#book .pages button:disabled{cursor:default}
+#book .pages .row{gap:5px}
+#book .pages select{min-height:34px;padding:4px 7px;margin-right:5px}
+#omitted{font-size:13px;color:var(--muted);padding-top:6px}
+#omitted .link{padding-left:0}
+dialog label.check{display:flex;align-items:center}
+.check input{min-height:16px;width:16px;height:16px}
+dialog select{width:100%;text-overflow:ellipsis}
+dialog.drawer{margin:0 0 0 auto;width:min(640px,100vw);height:100dvh;max-width:100vw;max-height:100dvh;border-radius:0}
+.drawer form{display:flex;flex-direction:column;min-height:100%}
+.drawer footer{margin-top:auto}
+.drawer .bar,.drawer footer{position:sticky}
+.drawer h3{font-size:15px;margin:4px 0}
+.drawer .identity{display:grid;gap:7px}
+.drawer .change p{white-space:pre-wrap;margin-top:5px}
+.drawer .change{padding:10px 0;border-top:1px solid var(--line);font-size:13px}
+.drawer textarea{font:inherit;font-weight:400;resize:vertical;background:var(--fg);color:inherit;border:1px solid var(--line);padding:10px;border-radius:6px}
+.drawer .sums{display:grid;gap:8px}
+.drawer .sums div:last-child{font-size:16px;color:var(--hot)}
+@media(min-width:761px){
+ #book :is(th,td){padding:12px 10px}
+ #book :is(th,td):first-child{padding-left:16px}
+ #book .invoices th:first-child{width:12%}
+ #book .invoices th:nth-child(2){width:13%}
+ #book .invoices th:nth-child(3){width:auto}
+ #book .invoices th:nth-child(4){width:14%}
+ #book .invoices th:nth-child(5){width:17%}
+ #book .invoices th:nth-child(6){width:145px}
+ #book .invoices th:last-child{width:37px}
+ #book .invoices td:last-child{color:var(--muted)}
+ #book .invoices :is(td,th):is(:nth-child(4),:nth-child(5)){text-align:right}
+ #book .tasks th:nth-child(2){width:31%}
+ #book .tasks th:last-child{width:90px}
+ .lines th:first-child{width:40%}
+ .lines td,.lines th{padding:11px 7px}
+ .lines th:nth-child(2){width:10%}
+ .lines :is(th,td):not(:first-child){text-align:right}
+}
+@media(max-width:1180px){
+ .metric{padding:15px 11px;gap:8px}
+ .metric>span{width:29px;height:29px}
+ .metric>span svg{width:17px;height:17px}
+ #metrics{gap:8px}
+}
+@media(min-width:761px) and (max-width:1100px){
+ #book .invoices :is(td,th){padding-inline:5px;font-size:12px}
+ #book .invoices th:nth-child(6){width:121px}
+ #book .invoices :is(td,th):last-child{display:none}
+ #book .badge{font-size:11px;gap:4px;padding:4px 6px}
+}
+@media(max-width:900px){
+ #metrics{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .tabs{gap:10px}
+}
+@media(max-width:760px){
+ .lookup{max-width:100%;flex-basis:100%}
+ .tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 5px;padding:0 10px}
+ .tabs button{font-size:13px;gap:4px;padding:8px 0}
+ .toolbar{padding:11px}
+ #tools{width:100%;gap:6px}
+ #tools select{flex:1}
+ #book .invoices tr{grid-template-columns:1fr auto;gap:7px}
+ #book .invoices td{display:block;min-width:0}
+ #book .invoices td:before,#book .invoices td:last-child{display:none}
+ #book .invoices td:nth-child(2){grid-row:1;text-align:left}
+ #book .invoices td:first-child{grid-column:2;text-align:right}
+ #book .invoices td:nth-child(3){grid-column:1/-1;text-align:left}
+ #book .invoices td:nth-child(4){grid-column:1/-1;color:var(--muted);font-size:12px}
+ #book .invoices td:nth-child(4):before{display:inline;margin-right:8px}
+ #book .invoices td:nth-child(5){grid-column:2;font-size:15px}
+ #book .invoices td:nth-child(6){grid-area:4/1;text-align:left}
+ #book .pages{gap:10px;padding:12px}
+ #book .pages button{min-height:38px}
+ .drawer .body{padding:14px}
+ .drawer .bar{top:0}.drawer footer{bottom:0}
+ #bookActions{width:100%}
+ #bookActions .icon{flex:none}
+ #book .tasks td{min-width:0}
+}
+@media(max-width:500px){
+ .metric{padding:11px;gap:3px}
+ .metric>span{display:none}
+ .metric strong{font-size:15px}
+ .metric strong small{display:block;font-size:12px}
+ .metric p{font-size:12px}
+ .tabs button span{padding-inline:5px}
+ .tabs button{font-size:12px}
+ #book .pages .row{gap:4px}
+}

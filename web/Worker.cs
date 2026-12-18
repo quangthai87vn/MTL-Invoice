@@ -47,6 +47,15 @@ internal sealed class InvoiceWorker : BackgroundService
     {
         vault = store;
         settings = vault.Load<Preferences>("settings") ?? new([], Options.First, 5, "off", true);
+        // The SQL restore pauses company inboxes. Pause the encrypted legacy schedule
+        // before starting its loop as well, including after subsequent restarts.
+        var pause = Path.Combine(vault.Root, ".pause-legacy-after-restore");
+        if (File.Exists(pause))
+        {
+            settings = settings with { Automatic = false };
+            vault.Save("settings", settings);
+            File.Delete(pause);
+        }
         engine = new Sync(new ImapReader(vault, issues, s => progress = s));
     }
 

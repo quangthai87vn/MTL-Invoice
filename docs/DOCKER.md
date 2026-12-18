@@ -1,22 +1,42 @@
-# MTL Invoice Web trên Docker
+# MTL Invoice Web P5 trên Docker
 
-Bản Web đọc trực tiếp **INBOX qua IMAP và TLS cổng 993**. Một tiến trình chạy nền trên máy có Docker sẽ lưu XML và tạo Excel. Bạn có thể đóng trình duyệt và Thunderbird. Khi máy ngủ, tắt hoặc Docker dừng, tiến trình cũng dừng. Máy chủ Ubuntu chạy liên tục phù hợp cho việc đồng bộ cả ngày.
+Để cài từ GitHub, chuyển kho cũ, cập nhật bằng Git hoặc vận hành thường ngày, xem [hướng dẫn máy chủ Ubuntu](UBUNTU.md). Mục 3 bên dưới dùng gói nguồn.
 
-Bản Web và bản Windows dùng chung cách đọc XML và xuất Excel. Mỗi bản có kho dữ liệu riêng. Gói triển khai chỉ có mã nguồn, tệp mẫu trống và cấu hình để dựng image. Khi chuyển máy, chọn cài mới rồi quét lại thư còn trên IMAP, hoặc khôi phục bản sao lưu Docker ở mục 6. Thư chỉ còn trên máy chạy Thunderbird cần được giữ lại cùng kho XML cũ.
+**Chỉ áp dụng cho bản thử P5, trong dự án riêng. Chưa triển khai production.** Không chạy `start`, `update` hoặc `restore` trên bộ cài mật khẩu chung trước P1. Giữ nguyên bản sao lưu cùng mã nguồn cũ. Xem [nghiệm thu và thí điểm P5](P5.md), [giao diện P4](P4.md), [hướng dẫn P3](P3.md), [nhập lịch sử P2](P2.md) và [quyền tài khoản P1](P1.md).
+
+Bản Web đọc trực tiếp **INBOX qua IMAP và TLS cổng 993**. P5 dùng sổ theo công ty để đối soát, tải XML và xuất Excel trên tất cả các trang. Kho chung cũ vẫn hỗ trợ Excel. Bạn có thể đóng trình duyệt và Thunderbird. Khi máy ngủ, tắt hoặc Docker dừng, tiến trình cũng dừng. Máy chủ Ubuntu chạy liên tục phù hợp cho việc đồng bộ cả ngày.
+
+Bản Web và bản Windows dùng chung cách đọc XML và xuất Excel. Mỗi bản có kho dữ liệu riêng. Gói triển khai chỉ có mã nguồn, tệp mẫu trống và cấu hình để dựng image. Khi chuyển máy, khôi phục bản sao lưu đồng bộ ở mục 6. Thư chỉ còn trên máy chạy Thunderbird cần được giữ lại cùng kho XML cũ.
 
 ## 1. Dùng thử trên máy Windows
 
-Mở [MTL Invoice Web](http://127.0.0.1:5188) khi Docker Desktop đang chạy ở chế độ Linux containers. Trong thư mục dự án, mở mật khẩu lần đầu bằng PowerShell.
+Dùng Docker Desktop Linux containers. Để thử nghiệm tự động trên repo với dữ liệu giả, chạy `.\integration\test.ps1 -P4` và chạy riêng `.\integration\test.ps1 -P5` theo [điều kiện P5](P5.md). Để mở giao diện thủ công trên một bản sao sạch của gói P5, chạy PowerShell tại thư mục mới, chưa có `.env` hoặc `.local`. Chọn tên dự án và cổng chưa dùng. Dùng cùng tên dự án cho mọi thao tác tiếp theo.
 
 ```powershell
-notepad.exe .local\web_password
+@('COMPOSE_PROJECT_NAME=mtl-invoice-p5-lab','MTL_TAG=p5-lab','MTL_PORT=5195') | Out-File -Encoding ascii -LiteralPath .env -NoClobber
+.\deploy\start.ps1
+docker compose exec web dotnet MTLInvoice.Web.dll --bootstrap
 ```
 
-Nếu cài mới trên máy Windows khác, chạy `.\deploy\start.ps1` trước. Script tạo mật khẩu ngẫu nhiên nếu chưa có, dựng image rồi khởi động dịch vụ. Lưu mật khẩu vào trình quản lý mật khẩu. Không gửi tệp này qua chat hoặc đưa lên Git.
+Nhập email và mật khẩu riêng qua cửa sổ tương tác. Mở [Web thử nghiệm](http://127.0.0.1:5195), đăng nhập và thiết lập TOTP theo [hướng dẫn P1](P1.md). Không có mật khẩu mặc định. Dừng bằng `docker compose stop`. Khởi động lại bằng `docker compose up -d --wait`. Không xóa volume.
 
-**Kết nối nhiều hộp thư**
+### Kiểm tra giao diện P4
 
-1. Đăng nhập bằng mật khẩu Web. Vào **Cấu hình**. Để nhập nhiều tài khoản liên tiếp, tạm bỏ chọn **Tự quét khi chạy nền** rồi bấm **Lưu lịch quét**. Khi một lượt quét đang chạy, ứng dụng sẽ yêu cầu đợi đến lúc hoàn tất mới đổi cấu hình.
+Chọn **Tổng quan**, bấm một trạng thái hoặc nhà cung cấp và so sánh với **Hóa đơn đầu vào**. Xem [các bước thử P4](P4.md) để kiểm tra quyền, thư, lịch sử hộp thư và nhật ký. P5 dùng lại lược đồ P3. Nhãn dự phòng `mtl-invoice-p3` vẫn đúng với phiên bản dữ liệu.
+
+### Đồng bộ P2 theo công ty
+
+Tạo công ty và email dự kiến. Vào **Cấu hình email**, thử kết nối, nhập lại MST và đặt lịch cho đúng công ty. Chọn **Nhập lịch sử** để đối chiếu bản sao chỉ đọc theo [hướng dẫn P2](P2.md). Không mở tra cứu, nhập mật khẩu thật hay nối kho đang vận hành trong bản thử.
+
+### Hóa đơn và Excel P3
+
+Mở **Hóa đơn đầu vào**. Chọn công ty, xem số liệu, mở từng hóa đơn để đối soát hoặc tải XML. **Xuất Excel** lấy đủ các trang khớp điều kiện. Dùng **Thư cần xử lý** cho việc chưa đủ dữ liệu. Tải tệp trong 10 phút trước khi hết hạn. Gỡ quyền xuất hoặc thu hồi phiên cũng làm hết hạn liên kết cũ, kể cả sau khi cấp lại quyền. Xem [cách thử P3](P3.md).
+
+### Kho chung cũ dành cho Super Admin
+
+Các bước sau và mục 2 áp dụng riêng cho kho chung. Không bật lịch đồng thời ở cả hai nơi cho cùng hộp thư.
+
+1. Đăng nhập bằng Super Admin. Vào **Kho hóa đơn chung → Cấu hình**. Chỉ dùng tài khoản thử được phép truy cập. Để nhập nhiều tài khoản liên tiếp, tạm bỏ chọn **Tự quét khi chạy nền** rồi bấm **Lưu lịch quét**. Khi một lượt quét đang chạy, ứng dụng sẽ yêu cầu đợi đến lúc hoàn tất mới đổi cấu hình.
 2. Tại **Thêm hộp thư IMAP**, nhập địa chỉ nhận, tên máy chủ IMAP do đơn vị quản lý email cung cấp và mật khẩu ứng dụng của tài khoản đó. Tên máy chủ nên trùng tên trong chứng chỉ TLS, ví dụ `imap.example.org`. Không nhập `https://` hay đường dẫn. Để trống tên đăng nhập nếu dùng cả địa chỉ email. Chọn **Lưu hộp thư** và lặp lại cho từng địa chỉ.
 3. Chọn ngày bắt đầu, mặc định **01/01/2026**. Đây là mốc quét thư. Muốn tra theo ngày hóa đơn trong XML, dùng **Bộ lọc** trên màn hình chính.
 4. Ở **Tra cứu qua liên kết**, mặc định chỉ xử lý tệp XML hoặc ZIP đính kèm. Để tải các thư có nút **Tra cứu** như trên MISA, chọn **Chỉ thêm MISA meInvoice**. Chế độ **Cả 6 nhà cung cấp** còn hỗ trợ Bkav, Mắt Bão, EasyInvoice, eHoaDonDienTu và VNPT. Chỉ bật các nguồn bạn cho phép vì trang tra cứu sẽ nhận tham số trong liên kết như mã tra cứu và địa chỉ nhận.
@@ -27,7 +47,7 @@ Nếu cài mới trên máy Windows khác, chạy `.\deploy\start.ps1` trước.
 
 Lần đầu có thể mất thời gian vì ứng dụng đọc nội dung thư thuộc phạm vi quét. Các lượt sau đối chiếu UID, tải thư mới hoặc có XML đính kèm bị thiếu. Thay đổi mốc ngày, tài khoản hoặc UIDVALIDITY có thể làm hệ thống đọc lại thư. Nếu IMAP tạm lỗi, giao diện báo rõ khi đang dùng dữ liệu đã lưu.
 
-## 2. Lấy XML và Excel
+## 2. Lấy XML và Excel từ kho chung
 
 - Chọn **Email nguồn** để xem theo hộp thư nhận. Bấm **Excel riêng** để tải tệp `Hóa đơn - tên-hộp-thư.xlsx`. Mỗi tệp gồm **Hóa đơn** và **Hàng hóa**, sắp xếp ngày lập tăng dần. Hộp thư quét thành công nhưng chưa có hóa đơn vẫn có tệp riêng với tiêu đề.
 - **Tất cả hộp thư → Excel tổng hợp** tải bảng chung. Nếu cùng một XML được gửi tới nhiều hộp thư, từng tệp riêng có hóa đơn đó và bảng chung chỉ ghi một lần theo nội dung XML.
@@ -39,61 +59,25 @@ Lần đầu có thể mất thời gian vì ứng dụng đọc nội dung thư
 
 Cần Docker Engine kèm Docker Compose có hỗ trợ `--wait`, OpenSSL, tar, sha256sum và tài khoản được cấp quyền Docker. Máy cần kết nối ra ngoài tới MCR, NuGet khi dựng image, DNS, IMAP TLS 993 và HTTPS 443 khi bật tra cứu. Gói hiện tại dựng cho Linux x86-64. Để tránh ghi đồng thời lên cùng kho, chỉ chạy một phiên bản dịch vụ cho mỗi bộ volume.
 
-Chọn **một** trong hai cách lấy mã nguồn dưới đây. Cách A thuận tiện khi muốn cập nhật trực tiếp từ GitHub. Cách B phù hợp khi máy chủ không dùng Git. Thay `user@server` bằng tài khoản và địa chỉ SSH của máy chủ.
-
-### A. Cài từ GitHub
-
-Đăng nhập máy chủ bằng `ssh user@server`. Chạy các lệnh sau trong phiên SSH. Nếu cần bổ sung Git, curl hoặc OpenSSL, quản trị viên có thể dùng `sudo apt update && sudo apt install -y git curl openssl`.
+Trên Windows tạo gói nguồn bằng `.\deploy\package.ps1`. Kiểm tra SHA-256 sau khi chuyển gói tới máy thử. Các lệnh dưới áp dụng trong thư mục chứa gói, trên máy Ubuntu thử riêng. Yêu cầu Compose hỗ trợ `--wait`. Dùng tên và cổng trống, một nhóm volume riêng.
 
 ```sh
 set -e
-docker compose version
-git clone --branch main https://github.com/quangthai87vn/MTL-Invoice.git "$HOME/mtl-invoice"
-cd "$HOME/mtl-invoice"
-chmod 700 .
-git log -1 --oneline
-sh deploy/start.sh
-```
-
-Nếu đã cài bằng Git, dùng [quy trình cập nhật](#cap-nhat) ở mục 5. Sau khi cài mới, chuyển tới [kiểm tra dịch vụ](#kiem-tra-web).
-
-### B. Cài bằng tệp nén
-
-Từ thư mục dự án trên Windows, tạo gói bằng `.\deploy\package.ps1`. Gửi gói cùng tệp đối chiếu SHA-256.
-
-```powershell
-scp .\MTL-Invoice-Web-Docker.tar.gz .\MTL-Invoice-Web-Docker.tar.gz.sha256 user@server:
-ssh user@server
-```
-
-Trong phiên SSH, kiểm tra gói và cài vào thư mục riêng.
-
-```sh
-set -e
-cd "$HOME"
-docker compose version
 sha256sum -c MTL-Invoice-Web-Docker.tar.gz.sha256
-mkdir -p -m 700 mtl-invoice
-cd mtl-invoice
+mkdir -m 700 mtl-invoice-p5-lab
+cd mtl-invoice-p5-lab
 tar -xzf ../MTL-Invoice-Web-Docker.tar.gz
+printf '%s\n' COMPOSE_PROJECT_NAME=mtl-invoice-p5-lab MTL_TAG=p5-lab MTL_PORT=5195 > .env
 sh deploy/start.sh
-```
-
-<a id="kiem-tra-web"></a>
-
-### Kiểm tra dịch vụ và thiết lập tài khoản
-
-Trong thư mục cài đặt trên Ubuntu, chạy các lệnh sau cho cả hai cách cài.
-
-```sh
 docker compose ps
-curl -fsS http://127.0.0.1:5188/healthz
+curl -fsS http://127.0.0.1:5195/healthz
 docker compose exec -T web dotnet MTLInvoice.Web.dll --check-browser
+docker compose exec web dotnet MTLInvoice.Web.dll --bootstrap
 ```
 
-Khi Web báo `healthy`, xem mật khẩu trên phiên SSH riêng bằng `cat .local/web_password`. Máy chủ tạo mật khẩu riêng lần đầu. Lệnh kiểm tra Chromium kết thúc với mã 0 khi mở trình duyệt thành công, không yêu cầu đưa mã tra cứu thật vào dòng lệnh.
+Chờ Web và DB cùng healthy. Lệnh khởi tạo chỉ tạo tài khoản nếu chưa có bất kỳ người dùng nào. Khi bật Web, ứng dụng tự áp dụng migration EF vào PostgreSQL. Có thể chạy `docker compose run --rm web dotnet MTLInvoice.Web.dll --migrate` trong môi trường thử đã sao lưu và dừng Web để áp dụng trước.
 
-Để điền sẵn địa chỉ mà không đưa mật khẩu vào biến môi trường, có thể thêm hai dòng sau vào `.env` trong thư mục cài đặt. Thay các giá trị ví dụ, chạy `docker compose up -d --wait` rồi vào **Cấu hình → Kết nối**. Chỉ tài khoản đã nhập mật khẩu và bấm **Lưu hộp thư** mới được quét. Tên máy chủ và địa chỉ trong `.env` có thể xem được qua cấu hình Docker.
+Riêng với **kho chung cũ**, để gợi ý địa chỉ cho Super Admin, có thể thêm hai dòng sau vào `.env` trong thư mục cài đặt. Thay các giá trị ví dụ, chạy `docker compose up -d --wait` rồi vào **Kho hóa đơn chung → Cấu hình**. Để nhận hóa đơn theo công ty, dùng **Cấu hình email** và xác nhận MST từng nguồn. Chỉ tài khoản đã nhập mật khẩu và bấm **Lưu hộp thư** mới được quét. Tên máy chủ và địa chỉ trong `.env` có thể xem được qua cấu hình Docker.
 
 ```dotenv
 MTL_IMAP_HOST=imap.example.org
@@ -104,101 +88,35 @@ MTL_IMAP_ACCOUNTS=admin@example.org,info@example.org,team@example.org
 
 ### Mở Web từ xa
 
-Mặc định chỉ máy đang chạy Docker truy cập được cổng 5188. Từ Windows, mở thêm một cửa sổ PowerShell và giữ phiên SSH này trong lúc làm việc.
+Bản thử chỉ lắng nghe loopback. Nếu thử qua SSH, dùng `ssh -N -L 5195:127.0.0.1:5195 user@server` và mở `http://127.0.0.1:5195` ở máy khách. Dùng hồ sơ trình duyệt riêng cho từng bản cài vì cookie dùng chung giữa các cổng cùng tên máy. Cổng mặc định khi không đặt `MTL_PORT` là 5188.
 
-```powershell
-ssh -N -L 5189:127.0.0.1:5188 user@server
-```
-
-Mở [bản máy chủ qua đường hầm SSH](http://127.0.0.1:5189). Cổng 5189 ở máy cá nhân giúp phân biệt với bản thử cục bộ 5188. **Cookie trình duyệt dùng chung giữa các cổng cùng tên miền**, nên dùng hồ sơ trình duyệt riêng hoặc cửa sổ riêng tư cho một trong hai bản nếu đăng nhập đồng thời. Đóng SSH chỉ ngắt truy cập từ xa. Ứng dụng vẫn chạy nền với chính sách khởi động lại `unless-stopped`.
-
-Nếu cần dùng chung qua tên miền, đặt reverse proxy HTTPS trên máy chủ, chuyển yêu cầu tới `127.0.0.1:5188` và giới hạn truy cập bằng mạng nội bộ hoặc VPN. Thêm dòng `MTL_SECURE_COOKIE=true` trong `.env` rồi chạy `docker compose up -d --wait`. Khi đó chỉ đăng nhập qua HTTPS. Đổi cổng lắng nghe cục bộ bằng `MTL_PORT=5190` trong cùng tệp và sửa lệnh tunnel cho khớp. Không mở cổng HTTP trực tiếp ra Internet. Hiện có **một quyền quản trị chung**, xem được toàn bộ hộp thư và hóa đơn.
+HTTP chỉ dùng cục bộ. Khi thử HTTPS, đặt reverse proxy tại máy thử, chuyển tiếp tới loopback. Giới hạn truy cập, ghi đè `X-Forwarded-Proto` bằng giao thức thực, cấu hình `MTL_TRUSTED_PROXY` bằng đúng IP nguồn ứng dụng thấy từ proxy và `MTL_SECURE_COOKIE=true` trong `.env`, sau đó tạo lại container Web. Xác minh cookie Secure trong trình duyệt. Không chuyển tiếp trực tiếp cổng Web, IMAP hoặc PostgreSQL ra Internet. Chưa kiểm tra hạ tầng TLS thực tế.
 
 ## 4. Dữ liệu và bảo mật
 
 | Vị trí | Nội dung cần giữ |
-| --- | --- |
-| Volume `mtl-invoice_data` tại `/data` | XML theo năm và tháng, Excel, chỉ mục trong `invoices/`, cấu hình IMAP, bộ nhớ đệm và kết quả quét gần nhất |
-| Volume `mtl-invoice_keys` tại `/keys` | Khóa ASP.NET Core Data Protection để giải mã cấu hình và bộ nhớ đệm |
-| `.local/web_password` | Mật khẩu quản trị riêng của máy, cấp vào container bằng [Docker Compose secrets](https://docs.docker.com/compose/how-tos/use-secrets/) |
-| `.env` nếu có | Cổng, chế độ cookie, tùy chọn phiên bản image, cần lưu riêng khi đổi máy |
+|---|---|
+| Volume `data` tại `/data` | XML gốc P2 trong `/data/intake`, XML và Excel kho chung, chỉ mục kho, cấu hình IMAP, bộ nhớ đệm và lần quét gần nhất |
+| Volume `keys` tại `/keys` | Khóa ASP.NET Core Data Protection cho cấu hình và phiên |
+| Volume `pgdata` | PostgreSQL 16, Identity, TOTP, công ty, phân công, phiên, lời mời, nhật ký, lịch IMAP, sổ P3, lịch sử đối soát, biên nhận xuất tệp, nguồn nhận, cách ly và ánh xạ |
+| `.local/db_owner` và `.local/db_password` | Mật khẩu PostgreSQL, ứng dụng chỉ được cấp bí mật của vai trò `invoice_app` |
+| `.env`, cấu hình proxy, gói nguồn, phiên bản image | Lưu riêng cùng hồ sơ phiên bản |
 
-Cấu hình chứa mật khẩu IMAP và dữ liệu đệm được mã hóa bằng khóa trong volume thứ hai. XML, Excel, khóa và mật khẩu Web trên đĩa cần được bảo vệ bằng quyền hệ điều hành, mã hóa ổ đĩa và bản sao lưu. Ai có quyền đọc cả hai volume có thể giải mã cấu hình. Chỉ cấp quyền Docker cho quản trị viên tin cậy. Trên Linux, thư mục `.local` đặt quyền 700 và tệp bí mật chỉ cho đọc để tài khoản không phải root trong container dùng được.
-
-Để đổi mật khẩu Web trên Ubuntu, thực hiện trong thư mục cài đặt. Các phiên cũ mất hiệu lực sau khi tạo lại container.
-
-```sh
-(umask 077 && openssl rand -base64 30 > .local/web_password.new) &&
-chmod 444 .local/web_password.new &&
-mv .local/web_password.new .local/web_password &&
-docker compose up -d --no-build --force-recreate --wait web
-```
+DB nằm trên mạng Docker nội bộ, không công bố cổng. Script tạo bí mật ngẫu nhiên khi cài mới. Linux đặt thư mục `.local` quyền 700 và tệp chỉ đọc để tài khoản trong container đọc được. Windows cần giới hạn quyền thư mục bằng ACL. Mã hóa ổ đĩa và nơi lưu bản sao, giới hạn quyền Docker. Ai có cả kho cùng khóa có thể giải mã cấu hình IMAP. Bản sao DB có thông tin xác thực nhạy cảm. Không đưa dữ liệu, khóa, dump hoặc `.env` lên Git.
 
 <a id="cap-nhat"></a>
 
-## 5. Cập nhật và quay lại bản trước
+## 5. Cập nhật bản thử từ P1, P2, P3 hoặc P4
 
-Đăng nhập SSH vào đúng tài khoản đã cài. Giữ nguyên thư mục, tên dự án Compose, `.local` và `.env`. Chọn lúc hệ thống đã quét xong để giảm gián đoạn. Dùng đúng cách A hoặc B đã chọn khi cài lần đầu.
+Tắt tự quét và chờ lượt đang chạy kết thúc. Giữ bản sao source, `.env`, Compose và image đang chạy. Chạy `sh deploy/backup.sh` của phiên bản đang chạy trước khi thay mã. Giải nén gói mới đã kiểm tra SHA-256 tại thư mục bản thử, giữ nguyên bí mật và tên dự án. Kiểm tra thay đổi Compose và migration. Chạy `sh deploy/update.sh` khi vẫn dùng cùng PostgreSQL 16, cùng volume và dịch vụ DB. Script gắn nhãn image cũ, dựng Web, dừng Web để sao lưu lại rồi chạy Web mới. Lỗi khởi động sẽ dừng Web. Không tự chạy mã phiên bản trước trên schema mới.
 
-### A. Cập nhật từ GitHub
-
-Kiểm tra `git status --short --branch` trong thư mục cài đặt. Nếu có sửa đổi mã nguồn riêng trên máy chủ, lưu và đối chiếu các thay đổi trước khi cập nhật. Các tệp cấu hình riêng, mật khẩu và bản sao lưu đã được loại khỏi Git.
-
-```sh
-set -e
-cd "$HOME/mtl-invoice"
-git log -1 --oneline
-git pull --ff-only origin main
-git log -1 --oneline
-sh deploy/update.sh
-```
-
-Ghi lại hai mã commit trước và sau cập nhật. Nếu `git pull` báo xung đột hoặc nhánh phân kỳ, dừng tại đó để đối chiếu lịch sử. Khi lệnh tải mã nguồn thất bại, Web đang chạy vẫn giữ nguyên. Chuyển tới [kiểm tra sau cập nhật](#sau-cap-nhat) khi script hoàn tất.
-
-### B. Cập nhật từ tệp nén
-
-Tạo gói mới từ mã nguồn đã kiểm tra, dùng lại lệnh `scp` ở mục 3.
-
-```sh
-set -e
-cd "$HOME"
-sha256sum -c MTL-Invoice-Web-Docker.tar.gz.sha256
-cd mtl-invoice
-tar -xzf ../MTL-Invoice-Web-Docker.tar.gz
-sh deploy/update.sh
-```
-
-<a id="sau-cap-nhat"></a>
-
-### Kiểm tra sau cập nhật và quay lui
-
-```sh
-docker compose ps
-curl -fsS http://127.0.0.1:5188/healthz
-```
-
-Script gắn nhãn `rollback-...` vào image đang chạy, dựng image mới khi Web cũ vẫn hoạt động, dừng Web trong lúc sao lưu và khởi động lại. Nếu bước khởi động mới không đạt kiểm tra sức khỏe, script thử chạy lại image cũ. Khi thành công, lưu lệnh quay lui mà script in ra. Kiểm tra đăng nhập, lượt quét gần nhất, số hóa đơn và hai sheet của một tệp Excel trước khi xóa bất kỳ bản sao nào.
-
-```sh
-docker image ls mtl-invoice-web
-# Thay phần sau dấu bằng bằng nhãn rollback thực tế.
-MTL_TAG=rollback-YYYYMMDD-HHMMSS docker compose up -d --no-build --wait web
-```
-
-Lệnh trên quay lại mã chạy, giữ dữ liệu tại thời điểm hiện tại. Nếu bản cập nhật thay đổi cấu trúc dữ liệu, hãy giữ cả gói nguồn cũ và dùng quy trình khôi phục ở mục 6 trên một máy hoặc dự án mới. Tránh chạy `docker compose down -v` hoặc dọn các volume này. Bản triển khai từ tệp nén không cần Git trên máy chủ.
+Đối chiếu số công ty, quyền truy cập, nhật ký, hash XML, lịch sử và hai sheet Excel trước khi bật lại lịch. Muốn quay lui, giữ riêng mọi phát sinh sau mốc sao lưu. Khôi phục đúng bộ mã và bản sao cùng thời điểm trong dự án trống theo mục 6. Đối chiếu xong mới đổi điểm truy cập.
 
 ## 6. Sao lưu và khôi phục
 
-Trong thư mục cài đặt, khi dịch vụ đang chạy, thực hiện `sh deploy/backup.sh`. Script dừng Web, lưu hai volume cùng mật khẩu quản trị trong thư mục `backups/NGÀY-GIỜ` theo UTC, kiểm tra tệp nén rồi khởi động lại dịch vụ. Mang cả thư mục sao lưu gồm `volumes.tar.gz`, `web_password` và `SHA256SUMS` tới nơi lưu trữ có mã hóa và giới hạn quyền đọc. Giữ riêng `.env` và gói triển khai tương ứng. Không đưa thư mục sao lưu vào Git.
+Chạy `sh deploy/backup.sh` trên máy thử sau khi dừng tự quét. Script tạm dừng Web, xuất `invoice.dump` bằng pg_dump, lưu `volumes.tar.gz` với dữ liệu và khóa, hai bí mật DB, tệp định dạng và `SHA256SUMS` dưới `backups` theo UTC rồi khởi động lại Web. Không chạy CLI ghi DB trong lúc sao lưu. Giữ bộ này ở nơi riêng có mã hóa.
 
-**Khôi phục trên máy mới** bằng cách giải nén đúng gói mã nguồn vào thư mục mới, chưa chạy `start.sh`. Đặt bản sao lưu đã tin cậy trên máy đó rồi chạy lệnh sau từ thư mục mã nguồn. Thay đường dẫn bằng tên thư mục sao lưu thực tế.
-
-```sh
-sh deploy/restore.sh /duong-dan/ban-sao-luu
-docker compose ps
-```
-
-Script xác minh SHA-256, yêu cầu thư mục chưa có mật khẩu và hai volume rỗng, sau đó phục hồi dữ liệu, khóa và mật khẩu cũ. Khi thử khôi phục trên cùng máy, đặt **tên dự án và cổng riêng** trong `.env` của thư mục mới trước khi chạy, ví dụ hai dòng `COMPOSE_PROJECT_NAME=mtl-restore` và `MTL_PORT=5190`. Bản sao có thể tự quét ngay khi khởi động nếu lịch cũ đang bật. Để thử ngoại tuyến, tắt tự quét trước khi sao lưu và cô lập mạng của môi trường thử.
+Khôi phục từ nguồn tin cậy vào thư mục mới có gói nguồn tương ứng, chưa có `.local`, tên dự án và cổng mới trong `.env`. Cô lập mạng thử để tránh quét thật khi khôi phục. Chạy `sh deploy/restore.sh /duong-dan/thu-muc-ban-sao`. Script kiểm tra tổng kiểm, yêu cầu dự án chưa có volume, khôi phục dữ liệu, khóa và DB trước khi bật Web. Các phiên, lời mời đang chờ và mã đặt lại mật khẩu cũ bị thu hồi. Phân công, mật khẩu cá nhân và khóa TOTP được giữ theo bản sao. Rà soát quyền có thể đã thay đổi sau mốc sao lưu. Không chạy bootstrap lần nữa. Khi có sổ theo công ty, script hủy lượt chưa xong và tạm dừng các hộp thư hiện hành. Từ P5, Web cũng tắt lịch tự quét của kho chung trước khi chạy lại và ghi trạng thái này vào cấu hình mã hóa. Báo cáo tạm của P3 hết hiệu lực sau khôi phục. Tạo lại từ sổ và XML đã kiểm tra. Kiểm tra riêng lịch quét kho chung trước khi cho phép kết nối mạng. Thư mục `/history` nằm ngoài bản sao tự động, cần lưu và gắn lại riêng ở chế độ chỉ đọc.
 
 ## 7. Kiểm tra sự cố
 
@@ -209,8 +127,8 @@ docker compose restart web
 docker compose exec -T web dotnet MTLInvoice.Web.dll --check-browser
 ```
 
-- `healthy` cho biết máy chủ Web phản hồi. Trạng thái kết nối IMAP từng tài khoản hiển thị trong **Cấu hình**.
+- `healthy` cho biết Web và PostgreSQL phản hồi. Trạng thái kết nối IMAP từng tài khoản hiển thị trong **Cấu hình**.
 - Nếu TLS báo lỗi, kiểm tra tên máy chủ, chuỗi chứng chỉ, đồng hồ máy và cổng ra 993. Nếu đăng nhập thất bại, kiểm tra thông tin IMAP hoặc mật khẩu ứng dụng tại nhà cung cấp email.
-- Nếu chỉ có tệp đính kèm, kiểm tra lựa chọn tra cứu và trạng thái Chromium. Khi một cổng tra cứu tạm lỗi, lượt tự động sẽ chờ đến một giờ trước khi thử lại. **Quét ngay** cho phép thử sớm hơn. CAPTCHA và liên kết hết hạn cần kiểm tra trong thư gốc.
-- Khi không ghi được Excel, kiểm tra dung lượng, quyền các volume và cảnh báo trên Web. Khi mất khóa, khôi phục đồng thời hai volume từ cùng một bản sao.
+- Nếu chỉ có tệp đính kèm, kiểm tra lựa chọn tra cứu và trạng thái Chromium. Trong kho chung, khi một cổng tra cứu tạm lỗi, lượt tự động sẽ chờ đến một giờ trước khi thử lại. **Quét ngay** cho phép thử sớm hơn. CAPTCHA và liên kết hết hạn cần kiểm tra trong thư gốc.
+- Khi không ghi được Excel, kiểm tra dung lượng, quyền các volume và cảnh báo trên Web. Khi mất khóa, khôi phục đồng thời DB, dữ liệu và khóa từ cùng một bản sao.
 - Container chạy bằng `pwuser`, bật sandbox Chromium, bỏ các Linux capability mặc định. Hồ sơ seccomp dựa trên [Playwright 1.66.0](https://github.com/microsoft/playwright/blob/v1.66.0/utils/docker/seccomp_profile.json), bổ sung syscall `chroot` cho sandbox. Xem [hướng dẫn Docker của Playwright](https://playwright.dev/dotnet/docs/docker) và giấy phép `deploy/PLAYWRIGHT-LICENSE.txt`. Nếu máy chủ chặn user namespace, kiểm tra chính sách máy chủ trước khi bật tra cứu qua liên kết.

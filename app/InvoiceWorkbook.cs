@@ -72,7 +72,7 @@ public static partial class InvoiceWorkbook
         }
     }
 
-    static ExcelInvoice[] Sorted(IEnumerable<ExcelInvoice> rows) => rows.OrderBy(row => row.Date)
+    internal static ExcelInvoice[] Sorted(IEnumerable<ExcelInvoice> rows) => rows.OrderBy(row => row.Date)
         .ThenBy(row => row.Number.PadLeft(12, '0'), StringComparer.Ordinal)
         .ThenBy(row => row.Series, StringComparer.Ordinal)
         .ThenBy(row => row.SellerTax, StringComparer.Ordinal).ToArray();

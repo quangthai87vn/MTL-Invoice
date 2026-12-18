@@ -1,14 +1,21 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")/.."
+umask 077
+[ ! -e .local/web_password ] || { echo 'Pre-P1 install. Use a separate project and folder.' >&2; exit 1; }
 mkdir -p .local
 chmod 700 .local
-if [ ! -e .local/web_password ]; then
-    (umask 077; openssl rand -base64 30 > .local/web_password.tmp)
-    mv .local/web_password.tmp .local/web_password
+if [ ! -e .local/db_owner ] && [ ! -e .local/db_password ]; then
+    . ./deploy/fresh.sh
+    for file in .local/db_owner .local/db_password; do
+        value=$(openssl rand -hex 32)
+        (set -C; printf '%.64s' "$value" > "$file")
+        unset value
+    done
 fi
-[ -f .local/web_password ] && [ -s .local/web_password ] || { echo "Check .local/web_password" >&2; exit 1; }
-# The host folder is private. The non-root container needs to read the mounted file.
-chmod 444 .local/web_password
+for file in .local/db_owner .local/db_password; do
+    [ -f "$file" ] && [ "$(wc -c < "$file")" -ge 24 ] || { echo "Check $file" >&2; exit 1; }
+    chmod 444 "$file"
+done
 docker compose up -d --build --wait
-printf '%s\n' 'MTL Invoice Web - password in .local/web_password'
+printf '%s\n' 'First Super Admin only: docker compose exec web dotnet MTLInvoice.Web.dll --bootstrap'

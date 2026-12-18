@@ -6,34 +6,52 @@ const msg=(n,xml=true)=>{
 };
 tls.createServer({key:fs.readFileSync('/data/key'),cert:fs.readFileSync('/data/ca.crt')},socket=>{
  const out=s=>socket.write(s+'\r\n');
+ const trace=process.env.MTL_TEST_TRACE==='1';
+ socket.setNoDelay(true);
+ if(trace)console.log('IMAP TLS connected');
  const caps='IMAP4rev1 UIDPLUS';
  out('* OK [CAPABILITY '+caps+'] Test');
- let line='', messages=[];
- socket.on('error',()=>{});
+ let line='', messages=[], validity=100;
+ socket.on('error',e=>{if(trace)console.log('IMAP error',e.code)});
  socket.on('data',bytes=>{
   line+=bytes.toString();
   while(line.includes('\r\n')){
     const end=line.indexOf('\r\n'),cmd=line.slice(0,end);
     line=line.slice(end+2);
     const [tag,action]=cmd.split(' ');
+    if(trace && action!=='UID')console.log('IMAP',['CAPABILITY','LOGIN','LIST','EXAMINE','LOGOUT'].includes(action)?action:'other');
     const ok=()=>out(tag+' OK done');
     if(action==='LOGIN'){
       if(!cmd.includes('fixture-mail-secret')){out(tag+' NO login failed');continue}
+      if(['p0','p2'].includes(process.env.MTL_TEST_SUITE)){
+        const box=cmd.match(/[a-z]+@example\.org/)?.[0];
+        if(!box || (box==='beta@example.org' && fs.existsSync('/data/fail-beta'))){
+          out(tag+' NO fixture unavailable');continue;
+        }
+        const reset=fs.existsSync('/data/reset');
+        validity=reset?101:100;
+        messages=require('./p0-data.cjs').messages(box,reset);
+        if(process.env.MTL_TEST_SUITE==='p2' && fs.existsSync('/data/second')){
+          messages=require('./p2-data.cjs').more(box,messages);
+        }
+        ok();continue;
+      }
       messages=cmd.includes('alpha@')?[msg(1),msg(2)]:cmd.includes('beta@')?[msg(1)]:[msg(3,false)];
       ok();continue;
     }
-    console.log(cmd);
     if(action==='CAPABILITY')out('* CAPABILITY '+caps);
+    else if(action==='LIST')out(cmd.endsWith(' ""')?'* LIST (\\Noselect) "/" ""':'* LIST (\\HasNoChildren) "/" "INBOX"');
     else if(action==='EXAMINE'){
-      out('* FLAGS (\\Seen \\Deleted)');out('* '+messages.length+' EXISTS');out('* 0 RECENT');out('* OK [UIDVALIDITY 100] Valid');out('* OK [UIDNEXT '+(messages.length+1)+'] Next');out(tag+' OK [READ-ONLY] EXAMINE completed');continue;
+      out('* FLAGS (\\Seen \\Deleted)');out('* '+messages.length+' EXISTS');out('* 0 RECENT');out('* OK [UIDVALIDITY '+validity+'] Valid');out('* OK [UIDNEXT '+(messages.length+1)+'] Next');out(tag+' OK [READ-ONLY] EXAMINE completed');continue;
     }
-    else if(action==='UID'&&cmd.includes('SEARCH'))out('* SEARCH '+messages.map((_,i)=>i+1).join(' '));
+    else if(action==='UID'&&cmd.includes('SEARCH'))out(('* SEARCH '+messages.map((_,i)=>i+1).join(' ')).trim());
     else if(action==='UID'&&cmd.includes('FETCH')){
       if(cmd.includes('BODY.PEEK[]')){
         const uid=Number(cmd.split(' ')[3]),raw=messages[uid-1];
         out('* '+uid+' FETCH (UID '+uid+' BODY[] {'+Buffer.byteLength(raw)+'}');out(raw+')');
       } else if(cmd.includes('RFC822.SIZE')){
-        messages.forEach((m,i)=>out('* '+(i+1)+' FETCH (UID '+(i+1)+' RFC822.SIZE '+Buffer.byteLength(m)+')'));
+        const date=cmd.includes("INTERNALDATE")?' INTERNALDATE "18-Dec-2026 12:00:00 +0700"':'';
+        messages.forEach((m,i)=>out('* '+(i+1)+' FETCH (UID '+(i+1)+date+' RFC822.SIZE '+Buffer.byteLength(m)+')'));
       } else {out(tag+' BAD unhandled FETCH');continue}
     }
     else if(action==='LOGOUT'){out('* BYE Done');ok();socket.end();continue;}
