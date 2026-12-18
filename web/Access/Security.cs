@@ -25,7 +25,7 @@ internal static class Security
         var secure = RequireHttps ? CookieSecurePolicy.Always : CookieSecurePolicy.SameAsRequest;
         services.AddAntiforgery(o =>
         {
-            o.Cookie.Name = "mtl.v2.csrf";
+            o.Cookie.Name = "mtl.p6.csrf";
             o.Cookie.SameSite = SameSiteMode.Strict;
             o.Cookie.SecurePolicy = secure;
             o.Cookie.HttpOnly = true;
@@ -33,7 +33,7 @@ internal static class Security
         });
         services.AddAuthentication(Scheme).AddCookie(Scheme, o =>
         {
-            o.Cookie.Name = "mtl.v2.session";
+            o.Cookie.Name = "mtl.p6.session";
             o.Cookie.SecurePolicy = secure;
             o.Cookie.HttpOnly = true;
             o.Cookie.SameSite = SameSiteMode.Strict;
@@ -55,7 +55,11 @@ internal static class Security
                 ctx.ReplacePrincipal(Principal(user, sid));
             };
         });
-        services.AddAuthorization(o => o.AddPolicy("Legacy", p => p.RequireRole(Roles.Super)));
+        services.AddAuthorization(o =>
+        {
+            o.AddPolicy("Legacy", p => p.RequireRole(Roles.Super, Roles.Admin));
+            o.AddPolicy("Intake", p => p.RequireRole(Roles.Super, Roles.Admin));
+        });
     }
 
     public static ClaimsPrincipal Principal(Person user, Guid sid)
@@ -63,7 +67,7 @@ internal static class Security
         var identity = new ClaimsIdentity(Scheme);
         identity.AddClaim(new(ClaimTypes.NameIdentifier, user.Id.ToString()));
         identity.AddClaim(new("sid", sid.ToString()));
-        if (user.SuperAdmin) identity.AddClaim(new(ClaimTypes.Role, Roles.Super));
+        if (user.IsSystemAdmin) identity.AddClaim(new(ClaimTypes.Role, user.SystemRole));
         return new(identity);
     }
 
@@ -85,6 +89,9 @@ internal static class Security
         TargetId = c.Items["target"] as Guid?,
         Action = c.Request.Method + " " + (c.GetEndpoint() as RouteEndpoint)?.RoutePattern.RawText +
             (c.Items["operation"] is string op ? " " + op : ""),
+        Before = c.Items["before"] as string,
+        After = result < 400 ? c.Items["after"] as string : null,
+        Reason = c.Items["reason"] as string,
         Result = result
     };
 
@@ -103,6 +110,10 @@ internal static class Security
             var user = await Current(db, Guid.Parse(c.User.FindFirstValue("sid")!));
             if (user == null) return Results.Unauthorized();
             c.Items[typeof(Person)] = user;
+            c.User = Principal(user, Guid.Parse(c.User.FindFirst("sid")!.Value));
+            if (c.GetEndpoint()?.Metadata.GetOrderedMetadata<Microsoft.AspNetCore.Authorization.IAuthorizeData>()
+                .Any(a => a.Policy is "Intake" or "Legacy") == true && !user.IsSystemAdmin)
+                return Results.StatusCode(403);
         }
         var response = await next(invocation);
         var code = (response as IStatusCodeHttpResult)?.StatusCode ?? 200;
@@ -134,7 +145,7 @@ internal static class Security
            c.User.Identity?.IsAuthenticated != true) return;
         bool v2 = c.Request.Path.StartsWithSegments("/api/v2");
         bool poll = c.Request.Path.Value?.TrimEnd('/').ToLowerInvariant() is "/api/state" or "/api/search";
-        if (v2 && (c.Items.ContainsKey("audited") || (HttpMethods.IsGet(c.Request.Method) && c.Response.StatusCode < 400 &&
+        if (c.Items.ContainsKey("audited") || (v2 && (HttpMethods.IsGet(c.Request.Method) && c.Response.StatusCode < 400 &&
             !c.Items.ContainsKey("target")))) return;
         if (poll && c.Response.StatusCode < 400) return;
         var db = c.RequestServices.GetRequiredService<InvoiceDb>();

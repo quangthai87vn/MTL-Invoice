@@ -52,10 +52,12 @@ internal sealed class IntakeWorker(IServiceScopeFactory scopes, ILogger<IntakeWo
         {
             var box = await db.Mailboxes.SingleAsync(x => x.Id == run.MailboxId, ct);
             if (box.Paused || box.RetiredAt != null || (run.RequestedBy == null ? !box.Automatic :
-                !await db.Users.AnyAsync(x => x.Id == run.RequestedBy && x.SuperAdmin && !x.Disabled && x.TwoFactorEnabled, ct)))
+                !await Authorized(db, run, ct)))
             {
                 run.FinishedAt = now;
                 run.State = "Cancelled";
+                db.Events.Add(new AuditEvent { ActorId = run.RequestedBy, CompanyId = box.CompanyId, TargetId = run.Id,
+                    Result = 403, Action = "Sync Cancelled" });
                 continue;
             }
             run.State = "Running";
@@ -66,6 +68,13 @@ internal sealed class IntakeWorker(IServiceScopeFactory scopes, ILogger<IntakeWo
         await tx.CommitAsync(ct);
         return picked.ToArray();
     }
+
+    internal static Task<bool> Authorized(InvoiceDb db, SyncRun run, CancellationToken ct) =>
+        run.RequestedBy == null ? Task.FromResult(true) :
+        db.Users.AsNoTracking().AnyAsync(u => u.Id == run.RequestedBy &&
+            (u.SystemRole == Roles.Super || u.SystemRole == Roles.Admin) && !u.Disabled && u.TwoFactorEnabled &&
+            u.EmailConfirmed && db.Sessions.Any(s => s.Id == run.RequestedSession && s.UserId == u.Id &&
+                s.Expires > DateTimeOffset.UtcNow), ct);
 
     async Task RunAsync(Guid id, CancellationToken ct)
     {
@@ -79,6 +88,7 @@ internal sealed class IntakeWorker(IServiceScopeFactory scopes, ILogger<IntakeWo
             await scope.ServiceProvider.GetRequiredService<Receiver>().ReceiveAsync(run, box, ct);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }
+        catch (ScanRevokedException) { error = "Cancelled"; }
         catch (Exception e)
         {
             error = e switch
@@ -101,6 +111,14 @@ internal sealed class IntakeWorker(IServiceScopeFactory scopes, ILogger<IntakeWo
                 var box = await db.Mailboxes.SingleAsync(x => x.Id == run.MailboxId, ct);
                 var now = DateTimeOffset.UtcNow;
                 run.FinishedAt = now;
+                if (error == "Cancelled")
+                {
+                    run.State = error;
+                    db.Events.Add(new AuditEvent { ActorId = run.RequestedBy, CompanyId = box.CompanyId,
+                        TargetId = run.Id, Result = 403, Action = "Sync Cancelled" });
+                    await db.SaveChangesAsync(ct);
+                    return;
+                }
                 run.State = error == null ? "Done" : "Failed";
                 run.Error = box.Issue = error;
                 box.Failures = error == null ? 0 : Math.Min(box.Failures + 1, 10);

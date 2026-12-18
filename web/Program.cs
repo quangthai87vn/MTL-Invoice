@@ -28,7 +28,7 @@ builder.Services.AddRateLimiter(o =>
         _ => new FixedWindowRateLimiterOptions { PermitLimit = 30, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
 });
 builder.WebHost.ConfigureKestrel(o => o.Limits.MaxRequestBodySize = 32768);
-if (args.Length == 1 && args[0] is "--bootstrap" or "--reset-code" or "--migrate")
+if (args.Length == 1 && args[0] is "--bootstrap" or "--reset-code" or "--migrate" or "--take-invite" or "--admin-preview" or "--admin-convert")
 {
     await using var cli = builder.Build();
     Environment.ExitCode = await Accounts.Command(cli.Services, args[0]);
@@ -84,14 +84,32 @@ app.MapIntake(v2);
 app.MapBooks(v2);
 var api = app.MapGroup("/api").RequireAuthorization("Legacy");
 api.MapGet("/state", (InvoiceWorker w) => w.Status());
-api.MapPost("/scan", (InvoiceWorker w) => w.RunNow() ? Results.Accepted() : Results.Conflict("Chưa có hộp thư đang bật hoặc đang đồng bộ."));
+var settings = api.MapGroup("").AddEndpointFilter(Security.Transaction);
+settings.MapPost("/scan", (InvoiceWorker w, HttpContext c) => w.RunNow(Guid.Parse(c.User.FindFirst("sid")!.Value)) ? Results.Accepted() : Results.Conflict("Chưa có hộp thư đang bật hoặc đang đồng bộ."));
 static IResult Changed(string? why) => why == null ? Results.Ok() : Results.BadRequest(why);
-api.MapPost("/schedule", (InvoiceWorker w, RunOptions o) => Changed(w.Update(p => InvoiceWorker.SetSchedule(p, o))));
-api.MapPost("/accounts", (InvoiceWorker w, Account a) => Changed(w.Update(p => InvoiceWorker.SetAccount(p, a))));
-api.MapPost("/switch", (InvoiceWorker w, SwitchAccount a) => Changed(w.Update(p => p with
+settings.MapPost("/schedule", async (InvoiceWorker w, RunOptions o, InvoiceDb db) =>
 {
-    Accounts = p.Accounts.Select(x => x.Address == a.Address ? x with { Enabled = a.Enabled } : x).ToArray()
-})));
+    var enabled = w.Settings.Accounts.Where(a => a.Enabled).Select(a => a.Address).ToArray();
+    if (o.Automatic && await db.Mailboxes.AnyAsync(m => m.RetiredAt == null && enabled.Contains(m.Address)))
+        return Results.Conflict("Tắt các hộp thư đã chuyển sang sổ công ty trước khi bật lịch.");
+    return Changed(w.Update(p => InvoiceWorker.SetSchedule(p, o)));
+});
+settings.MapPost("/accounts", async (InvoiceWorker w, Account a, InvoiceDb db, HttpContext c) =>
+{
+    if (!await Governance.Confirm(c)) return Results.StatusCode(403);
+    if (a.Enabled && await db.Mailboxes.AnyAsync(m => m.RetiredAt == null && m.Address == (a.Address ?? "").ToLower()))
+        return Results.Conflict("Hộp thư này đã có trong sổ công ty.");
+    return Changed(w.Update(p => InvoiceWorker.SetAccount(p, a)));
+}).RequireRateLimiting("signin");
+settings.MapPost("/switch", async (InvoiceWorker w, SwitchAccount a, InvoiceDb db) =>
+{
+    if (a.Enabled && await db.Mailboxes.AnyAsync(m => m.RetiredAt == null && m.Address == a.Address))
+        return Results.Conflict("Hộp thư này đã có trong sổ công ty.");
+    return Changed(w.Update(p => p with
+    {
+        Accounts = p.Accounts.Select(x => x.Address == a.Address ? x with { Enabled = a.Enabled } : x).ToArray()
+    }));
+});
 const string xlsx = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 api.MapGet("/excel", (InvoiceWorker w, Vault v, string? account) =>
 {
@@ -140,7 +158,7 @@ api.MapPost("/search", (InvoiceWorker w, Query q) =>
         })
     });
 });
-api.MapPost("/export", (InvoiceWorker w, Query q) =>
+api.MapPost("/export", async (InvoiceWorker w, Query q, InvoiceDb db, HttpContext c) =>
 {
     var rows = q.Find(w.Data.Rows);
     if (!rows.Any(x => x.Data != null)) return Results.BadRequest("Chưa có hóa đơn trong kết quả.");
@@ -148,6 +166,9 @@ api.MapPost("/export", (InvoiceWorker w, Query q) =>
     try
     {
         InvoiceWorkbook.Export(path, rows);
+        db.ChangeTracker.Clear();
+        if (await Security.Current(db, Guid.Parse(c.User.FindFirst("sid")!.Value)) is not { IsSystemAdmin: true })
+            return Results.Unauthorized();
         return Results.File(File.ReadAllBytes(path), xlsx, $"Hoa-don-{DateTime.Now:yyyyMMdd-HHmmss}.xlsx");
     }
     finally { File.Delete(path); }

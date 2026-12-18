@@ -11,7 +11,16 @@ namespace MTLInvoice.Web;
 internal sealed class Person : IdentityUser<Guid>
 {
     public required string FullName { get; set; }
-    public bool SuperAdmin { get; set; }
+    public string SystemRole { get; set; } = Roles.None;
+    [System.ComponentModel.DataAnnotations.Schema.NotMapped]
+    public bool SuperAdmin => SystemRole == Roles.Super;
+    [System.ComponentModel.DataAnnotations.Schema.NotMapped]
+    public bool IsSystemAdmin => SystemRole is Roles.Super or Roles.Admin;
+    public Guid? CreatedByUserId { get; set; }
+    public DateTimeOffset? CreatedAt { get; set; }
+    public Guid? UpdatedByUserId { get; set; }
+    public DateTimeOffset? UpdatedAt { get; set; }
+    public int AdminVersion { get; set; } = 1;
     public bool Disabled { get; set; }
 }
 
@@ -24,13 +33,22 @@ internal sealed class Company
     public required string ProposedEmail { get; set; }
     public string Status { get; set; } = "Pending";
     public long Revision { get; set; }
+    public Guid? CreatedByUserId { get; set; }
+    public DateTimeOffset? CreatedAt { get; set; }
+    public Guid? UpdatedByUserId { get; set; }
+    public DateTimeOffset? UpdatedAt { get; set; }
+    public int AdminVersion { get; set; } = 1;
 }
 
 internal static class Roles
 {
+    public const string None = "None";
     public const string Admin = "Admin", Accountant = "Accountant", Viewer = "Viewer", Super = "SuperAdmin";
     public static bool CanAssign(Person actor, string role) =>
-        role is Accountant or Viewer || actor.SuperAdmin && role == Admin;
+        role is Accountant or Viewer;
+    public static bool CanManage(Person actor, Person target) =>
+        actor.IsSystemAdmin && actor.Id != target.Id && (!target.SuperAdmin || actor.SuperAdmin);
+    public static bool CanEdit(string role) => role is Admin or Super or Accountant;
 }
 
 internal sealed class CompanyMember
@@ -47,7 +65,10 @@ internal sealed class CompanyMember
 internal sealed class Invitation
 {
     public Guid Id { get; set; }
-    public Guid CompanyId { get; set; }
+    public Guid? CompanyId { get; set; }
+    public DateTimeOffset? DeliveredAt { get; set; }
+    public string? Name { get; set; }
+    public string? Grants { get; set; }
     public Guid IssuerId { get; set; }
     public required string Email { get; set; }
     public required string Role { get; set; }
@@ -72,6 +93,9 @@ internal sealed class AuditEvent
     public Guid? TargetId { get; set; }
     public required string Action { get; set; }
     public int Result { get; set; }
+    public string? Before { get; set; }
+    public string? After { get; set; }
+    public string? Reason { get; set; }
 }
 
 internal sealed partial class InvoiceDb(DbContextOptions<InvoiceDb> options)
@@ -95,6 +119,12 @@ internal sealed partial class InvoiceDb(DbContextOptions<InvoiceDb> options)
         base.OnModelCreating(b);
         ConfigureIntake(b);
         ConfigureBooks(b);
+        b.Entity<Person>().Property(x => x.AdminVersion).IsConcurrencyToken();
+        b.Entity<Person>().Property(x => x.SystemRole).HasDefaultValue(Web.Roles.None);
+        b.Entity<Person>().ToTable(t => t.HasCheckConstraint("system_role", "\"SystemRole\" IN ('None','Admin','SuperAdmin')"));
+        b.Entity<Company>().Property(x => x.AdminVersion).IsConcurrencyToken();
+        b.Entity<Mailbox>().Property(x => x.AdminVersion).IsConcurrencyToken();
+        b.Entity<AuditEvent>().HasIndex(e => new { e.ActorId, e.At });
         b.Entity<Person>().HasIndex(u => u.NormalizedEmail).IsUnique();
         b.Entity<Company>().HasIndex(c => c.TaxId).IsUnique();
         b.Entity<Company>().HasIndex(c => c.ProposedEmail).IsUnique();
@@ -120,8 +150,10 @@ internal sealed partial class InvoiceDb(DbContextOptions<InvoiceDb> options)
     {
         await Sessions.Where(s => s.UserId == userId).ExecuteDeleteAsync();
         await ExpireReportsAsync(userId);
+        await Runs.Where(r => r.RequestedBy == userId && r.State == "Queued")
+            .ExecuteUpdateAsync(s => s.SetProperty(r => r.State, "Cancelled").SetProperty(r => r.FinishedAt, DateTimeOffset.UtcNow));
     }
-    public Task<bool> NeedsMfaAsync(Person user) => user.SuperAdmin ? Task.FromResult(true) :
+    public Task<bool> NeedsMfaAsync(Person user) => user.IsSystemAdmin ? Task.FromResult(true) :
         Members.AnyAsync(m => m.UserId == user.Id && m.RevokedAt == null && m.Role == Web.Roles.Admin);
 
     public static string Connection()

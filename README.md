@@ -1,5 +1,9 @@
 # MTL Invoice
 
+**P6 · Bản kiểm thử cục bộ** — [Quản trị và phân quyền](docs/P6-IMPLEMENTATION.md) · [Kết quả kiểm thử](docs/P6-TEST-REPORT.md) · [Docker và Ubuntu](docs/P6-DEPLOYMENT.md) · [Chuyển quyền P5](docs/P6-MIGRATION.md) · [Sao lưu và quay lui](docs/P6-ROLLBACK.md)
+
+Các hướng dẫn P0–P5 bên dưới mô tả các phiên bản trước. Với nhánh này, dùng bộ tài liệu P6 để cập nhật và quản trị tài khoản.
+
 MTL Invoice thu thập hóa đơn điện tử đầu vào, giữ nguyên tệp XML và xuất Excel theo từng hộp thư nhận. Mỗi tệp có hai sheet **Hóa đơn** và **Hàng hóa**, sắp từ cũ đến mới theo ngày lập trong XML.
 
 | Phiên bản | Cách lấy thư | Hướng dẫn |

@@ -3,7 +3,7 @@ using Microsoft.EntityFrameworkCore;
 namespace MTLInvoice.Web;
 
 internal sealed record AuditFilter(Guid? ScopeId, string? Actor, string? Target, string? Action, string? Source,
-    string? Result, DateOnly? From, DateOnly? To, int? Page, int? PageSize);
+    string? Result, DateOnly? From, DateOnly? To, int? Page, int? PageSize, Guid? ActorId, Guid? TargetId);
 
 internal static partial class Organizations
 {
@@ -15,6 +15,8 @@ internal static partial class Organizations
             new[] { f.Actor, f.Target, f.Action }.Any(x => x != null && (x.Length > 256 || x.Any(char.IsControl))))
             return Task.FromResult<IResult>(Results.BadRequest("Kiểm tra bộ lọc và khoảng ngày."));
         var query = db.Events.AsQueryable();
+        if (f.ActorId != null) query = query.Where(x => x.ActorId == f.ActorId);
+        if (f.TargetId != null) query = query.Where(x => x.TargetId == f.TargetId);
         if (companyId != null) query = query.Where(e => e.CompanyId == companyId);
         static DateTimeOffset Midnight(DateOnly date) =>
             new DateTimeOffset(date.ToDateTime(TimeOnly.MinValue), TimeSpan.FromHours(7)).ToUniversalTime();
@@ -41,7 +43,7 @@ internal static partial class Organizations
                    from target in targets.DefaultIfEmpty()
                    select new
                    {
-                       e.Id, e.At, e.CompanyId, e.Action, e.Result, e.TargetId,
+                       e.Id, e.At, e.CompanyId, e.Action, e.Result, e.TargetId, e.ActorId, e.Before, e.After, e.Reason,
                        source = e.Action.StartsWith("--") || e.Action.StartsWith("Sync ") && e.ActorId == null
                            ? "system" : e.ActorId == null ? "anonymous" : "staff",
                        actor = person == null ? (e.Action.StartsWith("--") ? "CLI" : e.Action.StartsWith("Sync ") ? "Tự động" : "Chưa đăng nhập") : person.FullName,

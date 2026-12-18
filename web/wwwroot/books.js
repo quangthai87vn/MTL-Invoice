@@ -106,7 +106,7 @@ const books=(()=>{
     $("bookTabs").innerHTML=Object.entries({All:"Tất cả",...(bills?reviews:states)}).map(([key,title])=>
       `<button type="button" data-act="book:tab:${key}" aria-pressed="${tab===key}">${title} <span>${d.counts[key]||0}</span></button>`).join("");
     $("bookActions").innerHTML=tool("book:reload","refresh","Tải lại")+
-      (bills&&me.superAdmin&&source?btn("scan","Quét ngay","refresh"):"")+
+      (bills&&me.systemAdmin&&source?btn("scan","Quét ngay","refresh"):"")+
       (bills&&d.editable?btn("export","Xuất Excel","excel","primary"):"");
     tools();
     const allLabels={from:"Từ",to:"Đến",number:"Số",series:"Ký hiệu",product:"Hàng",min:"Tối thiểu",max:"Tối đa",seller:"Bán",buyer:"Mua",
@@ -158,7 +158,7 @@ const books=(()=>{
       pick("currency","Loại tiền",data.currencies)+pick("source","Nguồn",data.sources)+
       optionsField("mailboxId","Hộp thư",{"":"Tất cả",...Object.fromEntries(data.boxes.map(x=>[x.id,x.address+" · "+x.kind]))},f.mailboxId||"")+
       field("buyer","Tên hoặc MST người mua")+'</div>'+
-      `<label class="check"><input type="checkbox" name="missingBuyerTax" ${f.missingBuyerTax?"checked":""}>Thiếu MST người mua</label><small>XML thiếu MST được cách ly khi nhập. Chỉ Super Admin có thể kiểm tra khu vực này.</small>`,
+      `<label class="check"><input type="checkbox" name="missingBuyerTax" ${f.missingBuyerTax?"checked":""}>Thiếu MST người mua</label><small>XML thiếu MST được cách ly khi nhập. Quản trị viên hệ thống có thể kiểm tra khu vực này.</small>`,
       "Áp dụng",async values=>{
         const next=Object.fromEntries(Object.entries(values).map(([k,v])=>[k,v.trim()]).filter(([,v])=>v!==""));
         if(next.from&&next.to&&next.from>next.to)throw Error("Kiểm tra lại khoảng ngày.");
@@ -295,7 +295,7 @@ const books=(()=>{
       return;
     }
     if(op==="retryMail"){$("retryConfirm").hidden=false;return}
-    if(op==="confirmRetry"&&me.superAdmin){
+    if(op==="confirmRetry"&&me.systemAdmin){
       const el=$("retryConfirm"),trigger=el.querySelector("button");
       trigger.disabled=true;
       try{
@@ -306,7 +306,7 @@ const books=(()=>{
     }
     if(op==="queue")return show("tasks");
     if(op==="export"&&data?.editable)return exportBox();
-    if(op==="scan"&&me.superAdmin){
+    if(op==="scan"&&me.systemAdmin){
       const mail=data.boxes.find(x=>x.kind==="IMAP");
       await api("/admin/mailboxes/"+mail.id+"/scan",{},"POST",work.signal);
       notify("Đã đưa vào hàng đợi. Xem kết quả tại Lịch sử quét.");return;

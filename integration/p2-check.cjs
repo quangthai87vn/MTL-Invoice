@@ -5,6 +5,10 @@ const sa=session(),r=sa.request,admin="v2/admin/",boxes=admin+"mailboxes",histor
 const schedule={from:"2026-01-01",minutes:7,portals:"off",automatic:false,paused:false};
 const wait=ms=>new Promise(ok=>setTimeout(ok,ms));
 const info=async()=> (await r(boxes)).items;
+const changeSchedule=async(id,edits={})=>{
+  const current=(await info()).find(row=>row.current?.id===id).current;
+  return r(boxes+"/"+id+"/schedule",{...schedule,...edits,adminVersion:current.adminVersion});
+};
 const summary=co=>r("v2/companies/"+co+"/sync-summary");
 const scan=async id=>(await r(boxes+"/"+id+"/scan",{},202)).id;
 async function finish(id,state="Done"){
@@ -37,7 +41,8 @@ async function main(){
     assert(!JSON.stringify(await info()).includes("fixture-mail-secret"));
     for(const role of ["Admin","Accountant","Viewer"]){
       const client=session(),email=role.toLowerCase()+"@example.org";
-      const {token}=await r("v2/companies/"+A+"/invitations",{email,role});
+      const invite=await r("v2/companies/"+A+"/invitations",{email,role:role==="Admin"?"Viewer":role});
+      const token=require("./session.cjs").takeInvite(invite.id);
       await client.refresh();
       await client.request("v2/invitations/accept",{email,password,token,fullName:role});
       const authenticator=await client.login(email);
@@ -85,6 +90,12 @@ async function main(){
     return;
   }
   if(process.argv.includes("--resume")){
+    const legacy=session(),key=await legacy.login("admin@example.org");
+    assert(key);fs.writeFileSync("/tmp/fixture-admin-mfa",key,{mode:0o600});
+    assert.equal((await legacy.request("v2/me")).systemRole,"None");
+    assert.equal((await legacy.request("v2/companies/"+A)).role,"Admin");
+    await legacy.request(boxes,null,403);
+    await legacy.request("v2/companies/"+B,null,404);
     assert.deepEqual(await r(history+"/import",input),{processed:25,remaining:1});
     assert.deepEqual(await r(history+"/import",input),{processed:1,remaining:0});
     assert.deepEqual(await r(history+"/import",input),{processed:0,remaining:0});
@@ -119,9 +130,9 @@ async function main(){
       const digest=hash(xml(x));
       assert.equal(hash(fs.readFileSync("/data/intake/"+A.replaceAll("-","")+"/"+digest.slice(0,2)+"/"+digest+".xml")),digest);
     }
-    await r(boxes+"/"+a+"/schedule",{...schedule,paused:true});
+    await changeSchedule(a,{paused:true});
     await r(boxes+"/"+a+"/scan",{},409);
-    await r(boxes+"/"+a+"/schedule",schedule);
+    await changeSchedule(a);
     console.log("PASS same XML in IMAP and legacy, distinct deliveries, per-box lock, pause, replay and original bytes");
     return;
   }
@@ -139,9 +150,9 @@ async function main(){
     const detail=taskPath+"/"+portal.id;
     assert.equal((await r(detail)).canRetry,false);
     // Preview eligibility without sending any link. Turn off portals before requesting a scan.
-    await r(boxes+"/"+a+"/schedule",{...schedule,portals:"misa"});
+    await changeSchedule(a,{portals:"misa"});
     assert.equal((await r(detail)).canRetry,true);
-    await r(boxes+"/"+a+"/schedule",schedule);
+    await changeSchedule(a);
     await r(detail+"/retry?version="+portal.version,{},409);
     console.log("PASS isolated IMAP failure, dashboard warning, eligible retry and revoked portal policy");
     return;
@@ -172,12 +183,12 @@ async function main(){
   assert.equal(input.revision,(await r(history)).revision);
   console.log("PASS UIDVALIDITY reset, missing or wrong buyer, unknown origin, missing XML, duplicates, USD separate");
   const mail="new@example.org";
-  await r("v2/companies/"+A,{name:"Công ty MTL Technology",shortName:"MTL Technology",proposedEmail:mail,taxId:companies.A.mst},200,"PATCH");
+  await r("v2/companies/"+A,{name:"Công ty MTL Technology",shortName:"MTL Technology",proposedEmail:mail,adminVersion:(await r("v2/companies/"+A)).adminVersion,taxId:companies.A.mst},200,"PATCH");
   assert.equal((await info()).find(x=>x.companyId===A).current.id,a);
   const replacement=await connect(A,{...companies.A,mail},a);
   assert.notEqual(a,replacement);
   await r(boxes+"/"+a+"/scan",{},404);
-  await r(boxes+"/"+replacement+"/schedule",{...schedule,automatic:true});
+  await changeSchedule(replacement,{automatic:true});
   for(let n=0;n<100;n++){
     if((await info()).find(x=>x.companyId===A).current.lastUid===1)break;
     await wait(200);

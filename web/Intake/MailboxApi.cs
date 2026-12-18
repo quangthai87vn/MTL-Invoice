@@ -7,8 +7,8 @@ using Microsoft.Extensions.Caching.Memory;
 namespace MTLInvoice.Web;
 
 internal sealed record Probe(Guid CompanyId, string Address, string Host, string? Username, string Password);
-internal sealed record Tested(Guid Actor, Guid Company, Guid Id, string Address, string Host, string Username, string Secret);
-internal sealed record Schedule(DateOnly From, int Minutes, string Portals, bool Automatic, bool Paused);
+internal sealed record Tested(Guid Actor, Guid Session, int CompanyVersion, Guid? PreviousId, int? PreviousVersion, Guid Company, Guid Id, string Address, string Host, string Username, string Secret);
+internal sealed record Schedule(DateOnly From, int Minutes, string Portals, bool Automatic, bool Paused, int? AdminVersion = null);
 internal sealed record Approve(Guid Ticket, Guid CompanyId, string TaxId, Guid? PreviousId, Schedule Schedule);
 
 internal static class MailboxApi
@@ -44,7 +44,7 @@ internal static class MailboxApi
     public static void MapIntake(this WebApplication app, RouteGroupBuilder v2)
     {
         // Do not hold the global access lock while waiting for a TLS server.
-        var tests = app.MapGroup("/api/v2/admin/mailboxes").RequireAuthorization("Legacy").RequireRateLimiting("signin");
+        var tests = app.MapGroup("/api/v2/admin/mailboxes").RequireAuthorization("Intake").RequireRateLimiting("signin");
         tests.MapPost("/test", async (Probe p, HttpContext c, InvoiceDb db, Vault vault, IMemoryCache cache, CancellationToken ct) =>
         {
             var company = await db.Companies.FindAsync(p.CompanyId);
@@ -57,10 +57,11 @@ internal static class MailboxApi
                !host.Contains('.') || user.Length > 254 || user.Any(char.IsControl) ||
                string.IsNullOrWhiteSpace(p.Password) || p.Password.Length > 1024)
                 return Results.BadRequest("Kiểm tra email dự kiến, máy chủ, tài khoản và mật khẩu.");
+            var previous = await db.Mailboxes.AsNoTracking().SingleOrDefaultAsync(x => x.CompanyId == company.Id && x.RetiredAt == null, ct);
             if (!await CanRead(host, user, p.Password, ct)) return Results.BadRequest(Failed);
             var ticket = Guid.NewGuid();
             var id = Guid.NewGuid();
-            cache.Set(ticket, new Tested(c.Actor().Id, p.CompanyId, id, address, host, user,
+            cache.Set(ticket, new Tested(c.Actor().Id, Guid.Parse(c.User.FindFirst("sid")!.Value), company.AdminVersion, previous?.Id, previous?.AdminVersion, p.CompanyId, id, address, host, user,
                 vault.Seal(p.CompanyId, id, "imap", p.Password)), TimeSpan.FromMinutes(5));
             return Results.Ok(new { ticket });
         });
@@ -72,7 +73,7 @@ internal static class MailboxApi
             return await CanRead(m.Host, m.Username, vault.Open(m.CompanyId, m.Id, "imap", m.Secret), ct)
                 ? Results.Ok() : Results.BadRequest(Failed);
         });
-        var admin = v2.MapGroup("/admin").RequireAuthorization("Legacy");
+        var admin = v2.MapGroup("/admin").RequireAuthorization("Intake");
         admin.MapGet("/mailboxes", async (InvoiceDb db, int? page, int? pageSize, string? q) =>
         {
             var term = q?.Trim().ToLowerInvariant() ?? "";
@@ -88,11 +89,13 @@ internal static class MailboxApi
                            co.Name,
                            co.TaxId,
                            co.ProposedEmail,
-                           co.Status,
+                           co.Status, co.AdminVersion,
+                           connectedBy = db.Users.Where(u => box != null && u.Id == box.CreatedByUserId).Select(u => u.FullName).FirstOrDefault(),
+                           lastScan = db.Runs.Where(r => box != null && r.MailboxId == box.Id).Max(r => (DateTimeOffset?)r.FinishedAt),
                            current = box == null ? null : new
                            {
                                box.Id,
-                               box.Address,
+                               box.Address, box.AdminVersion,
                                box.Host,
                                box.Username,
                                box.From,
@@ -111,7 +114,7 @@ internal static class MailboxApi
                        };
             return await Organizations.Page(list, page, pageSize);
         });
-        admin.MapPost("/mailboxes", ApproveBox);
+        admin.MapPost("/mailboxes", ApproveBox).RequireRateLimiting("signin");
         admin.MapPost("/mailboxes/{id:guid}/schedule", async (Guid id, Schedule input, HttpContext c, InvoiceDb db) =>
         {
             var box = await db.Mailboxes.FindAsync(id);
@@ -119,7 +122,13 @@ internal static class MailboxApi
             c.Scope(box.CompanyId); c.Target(id);
             if (!Valid(input)) return Results.BadRequest("Kiểm tra ngày, chu kỳ và cổng tra cứu.");
             if (await Busy(db, id)) return Results.Conflict("Hãy chờ lượt quét hoàn tất.");
+            if (box.AdminVersion != input.AdminVersion) return Results.Conflict("Lịch đã thay đổi. Tải lại.");
+            c.Items["before"] = ScheduleText(box);
             Set(box, input);
+            box.UpdatedAt = DateTimeOffset.UtcNow;
+            box.UpdatedByUserId = c.Actor().Id;
+            box.AdminVersion++;
+            c.Items["after"] = ScheduleText(box);
             var owner = await db.Companies.SingleAsync(x => x.Id == box.CompanyId);
             owner.Status = owner.ProposedEmail != box.Address ? "ChangePending" : box.Paused ? "Paused" : "Connected";
             return Results.Ok();
@@ -130,7 +139,7 @@ internal static class MailboxApi
             if (box == null || box.RetiredAt != null) return Results.NotFound();
             c.Scope(box.CompanyId); c.Target(id);
             if (box.Paused || await Busy(db, id)) return Results.Conflict("Hộp thư đang tạm dừng hoặc đã có lượt quét.");
-            var job = Queue(db, box, c.Actor().Id);
+            var job = Queue(db, box, c);
             return Results.Accepted(value: new { job.Id });
         });
         admin.MapGet("/runs", async (InvoiceDb db, Guid? companyId, Guid? mailboxId, int? page, int? pageSize) =>
@@ -217,9 +226,10 @@ internal static class MailboxApi
         box.NextAt = !box.Paused && box.Automatic ? DateTimeOffset.UtcNow : null;
         box.Version++;
     }
-    public static SyncRun Queue(InvoiceDb db, Mailbox m, Guid? user)
+    static string ScheduleText(Mailbox m) => $"{m.Address} · {m.Minutes} phút · {m.From:yyyy-MM-dd} · {m.Portals} · {(m.Paused ? "tạm dừng" : m.Automatic ? "tự động" : "thủ công")}";
+    public static SyncRun Queue(InvoiceDb db, Mailbox m, HttpContext? caller)
     {
-        var run = new SyncRun { CompanyId = m.CompanyId, MailboxId = m.Id, RequestedBy = user, QueuedAt = DateTimeOffset.UtcNow, State = "Queued" };
+        var run = new SyncRun { CompanyId = m.CompanyId, MailboxId = m.Id, RequestedBy = caller?.Actor().Id, RequestedSession = caller == null ? null : Guid.Parse(caller.User.FindFirst("sid")!.Value), QueuedAt = DateTimeOffset.UtcNow, State = "Queued" };
         db.Runs.Add(run);
         return run;
     }
@@ -230,12 +240,18 @@ internal static class MailboxApi
         if (co == null) return Results.NotFound();
         c.Scope(co.Id);
         if (!cache.TryGetValue(input.Ticket, out Tested? test) || test == null || test.Actor != actor.Id ||
+           test.Session != Guid.Parse(c.User.FindFirst("sid")!.Value) || test.CompanyVersion != co.AdminVersion ||
            test.Company != co.Id || test.Address != co.ProposedEmail || input.TaxId != co.TaxId || !Valid(input.Schedule))
             return Results.BadRequest("Kiểm tra lại kết nối và xác nhận MST. Phiếu thử có hiệu lực 5 phút.");
         var prior = await db.Mailboxes.SingleOrDefaultAsync(x => x.CompanyId == co.Id && x.RetiredAt == null);
-        if (prior?.Id != input.PreviousId || (prior != null && await Busy(db, prior.Id)) ||
+        if (test.PreviousId != prior?.Id || test.PreviousVersion != prior?.AdminVersion ||
+            prior?.Id != input.PreviousId || (prior != null && await Busy(db, prior.Id)) ||
             await db.Mailboxes.AnyAsync(x => x.Address == test.Address && x.CompanyId != co.Id))
             return Results.Conflict("Hộp thư thay đổi, đang quét hoặc thuộc hồ sơ khác. Hãy kiểm tra lại.");
+        if (c.RequestServices.GetRequiredService<InvoiceWorker>().Conflicts(test.Address))
+            return Results.Conflict("Hãy tắt hộp thư trong kho cũ và chờ quét xong.");
+        if (prior != null && !await Governance.Confirm(c)) return Results.StatusCode(403);
+        if (prior != null) c.Items["before"] = ScheduleText(prior);
         var box = prior;
         if (prior == null || prior.Address != test.Address || prior.Host != test.Host || prior.Username != test.Username)
         {
@@ -252,6 +268,7 @@ internal static class MailboxApi
                 Host = test.Host,
                 Username = test.Username,
                 Secret = test.Secret,
+                CreatedAt = DateTimeOffset.UtcNow, CreatedByUserId = actor.Id,
                 ActiveFrom = DateTimeOffset.UtcNow
             };
             db.Mailboxes.Add(box);
@@ -259,10 +276,17 @@ internal static class MailboxApi
         else prior.Secret = vault.Seal(co.Id, prior.Id, "imap", vault.Open(co.Id, test.Id, "imap", test.Secret));
         cache.Remove(input.Ticket);
         Set(box!, input.Schedule);
-        box!.Issue = null;
+        box!.UpdatedAt = DateTimeOffset.UtcNow;
+        box.UpdatedByUserId = actor.Id;
+        box.AdminVersion++;
+        co.AdminVersion++;
+        co.UpdatedByUserId = actor.Id;
+        co.UpdatedAt = DateTimeOffset.UtcNow;
+        c.Items["after"] = ScheduleText(box);
+        box.Issue = null;
         box.Failures = 0;
         c.Target(box.Id);
         co.Status = box.Paused ? "Paused" : "Connected";
-        return Results.Ok(new { box.Id });
+        return Results.Ok(new { box.Id, box.AdminVersion });
     }
 }

@@ -7,11 +7,14 @@ using MimeKit;
 
 namespace MTLInvoice.Web;
 
+internal sealed class ScanRevokedException : Exception;
+
 // Each scan has its own client and never opens the legacy Vault journal or shared URL cache.
 internal sealed class Receiver(InvoiceDb db, Vault vault, Ledger ledger)
 {
     public async Task ReceiveAsync(SyncRun run, Mailbox m, CancellationToken ct)
     {
+        if (!await IntakeWorker.Authorized(db,run,ct)) throw new ScanRevokedException();
         var owner = await db.Companies.AsNoTracking().SingleAsync(x => x.Id == m.CompanyId, ct);
         using var client = new ImapClient();
         await MailboxApi.Connect(client, m.Host, m.Username, vault.Open(m.CompanyId, m.Id, "imap", m.Secret), ct);
@@ -30,6 +33,7 @@ internal sealed class Receiver(InvoiceDb db, Vault vault, Ledger ledger)
                 MessageSummaryItems.InternalDate, ct);
             foreach (var summary in summaries)
             {
+                if (!await IntakeWorker.Authorized(db,run,ct)) throw new ScanRevokedException();
                 var uid = summary.UniqueId;
                 if (!chunk.Contains(uid) || !seen.Add(uid.Id)) continue;
                 if (folder.UidValidity != validity) throw new IOException();

@@ -8,7 +8,7 @@ namespace MTLInvoice.Web;
 
 internal sealed record SignIn(string Email, string Password, string? Code);
 internal sealed record NewPassword(string Password, string? Email, string? Token, string? Current);
-internal sealed record AccountChange(string Operation);
+
 
 internal static class Accounts
 {
@@ -37,26 +37,10 @@ internal static class Accounts
         {
             var actor = c.Actor();
             var companies = await Organizations.Visible(db, actor).OrderBy(x => x.ShortName).ThenBy(x => x.Id).ToArrayAsync();
-            return Results.Ok(new { actor.Id, actor.Email, actor.FullName, actor.SuperAdmin, companies });
+            return Results.Ok(new { actor.Id, actor.Email, actor.FullName, actor.SuperAdmin, actor.SystemRole,
+                systemAdmin = actor.IsSystemAdmin, permissions = Governance.Permissions(actor), companies });
         }).RequireAuthorization();
-        group.MapGet("/admin/users", async (HttpContext c, InvoiceDb db, string? q, int? page, int? pageSize) =>
-        {
-            if (!c.Actor().SuperAdmin) return Results.StatusCode(403);
-            var users = db.Users.AsNoTracking();
-            var term = q?.Trim().ToUpperInvariant();
-            if (!string.IsNullOrEmpty(term)) users = users.Where(u => u.NormalizedEmail!.Contains(term) || u.FullName.ToUpper().Contains(term));
-            return await Organizations.Page(users.OrderBy(u => u.NormalizedEmail).Select(u => new
-            {
-                u.Id,
-                u.FullName,
-                u.Email,
-                u.SuperAdmin,
-                u.Disabled,
-                temporary = u.LockoutEnd > DateTimeOffset.UtcNow,
-                u.TwoFactorEnabled
-            }), page, pageSize);
-        }).RequireAuthorization();
-        group.MapPost("/admin/users/{userId:guid}", Manage).RequireAuthorization();
+        Governance.Map(group);
     }
 
     static async Task<IResult> Login(SignIn form, HttpContext c, UserManager<Person> users, InvoiceDb db)
@@ -117,6 +101,8 @@ internal static class Accounts
     static async Task<IResult> Reset(NewPassword input, HttpContext c, InvoiceDb db, UserManager<Person> users)
     {
         var user = await users.FindByEmailAsync(Email(input.Email));
+        if (user != null && c.Items[typeof(Person)] is Person actor && actor.Id != user.Id)
+        { c.Target(user.Id); return Results.StatusCode(403); }
         if (user == null || user.Disabled || input.Password is not { Length: >= 12 and <= 256 } ||
            string.IsNullOrEmpty(input.Token) || !(await users.ResetPasswordAsync(user, input.Token, input.Password)).Succeeded)
             return Results.BadRequest("Kiểm tra mã khôi phục, email và mật khẩu mới.");
@@ -127,34 +113,6 @@ internal static class Accounts
         return Results.Ok();
     }
 
-    static async Task<IResult> Manage(Guid userId, AccountChange form, HttpContext c, InvoiceDb db, UserManager<Person> users)
-    {
-        if (!c.Actor().SuperAdmin) return Results.StatusCode(403);
-        var user = await db.Users.FindAsync(userId);
-        if (user == null) return Results.NotFound();
-        c.Target(userId);
-        if (user.SuperAdmin && !user.Disabled && form.Operation is "disable" or "demote" &&
-           !await db.Users.AnyAsync(u => u.SuperAdmin && !u.Disabled && u.Id != userId && u.TwoFactorEnabled &&
-              (u.LockoutEnd == null || u.LockoutEnd <= DateTimeOffset.UtcNow)))
-            return Results.Conflict("Cần giữ ít nhất một Super Admin hoạt động có xác thực hai bước.");
-        switch (form.Operation)
-        {
-            case "enable": user.Disabled = false; break;
-            case "disable": user.Disabled = true; break;
-            case "revoke": break;
-            case "promote" when !user.Disabled: user.SuperAdmin = true; break;
-            case "demote": user.SuperAdmin = false; break;
-            default: return Results.BadRequest();
-        }
-        c.Items["operation"] = form.Operation;
-        if (form.Operation is "disable" or "demote")
-            await db.Invitations.Where(i => i.IssuerId == userId && i.Closed == null)
-                .ExecuteUpdateAsync(s => s.SetProperty(i => i.Closed, DateTimeOffset.UtcNow));
-        if (!(await users.UpdateSecurityStampAsync(user)).Succeeded) throw new InvalidOperationException();
-        await db.RevokeAsync(userId);
-        return Results.Ok();
-    }
-
     // Interactive secrets are read from the console, never supplied as command arguments.
     public static async Task<int> Command(IServiceProvider services, string command)
     {
@@ -162,6 +120,8 @@ internal static class Accounts
         var db = scope.ServiceProvider.GetRequiredService<InvoiceDb>();
         var users = scope.ServiceProvider.GetRequiredService<UserManager<Person>>();
         if (command == "--migrate") { await db.PrepareAsync(); return 0; }
+        if (command is "--take-invite" or "--admin-preview" or "--admin-convert")
+            return await Governance.Command(db, command, scope.ServiceProvider);
         var email = Email(Prompt("Email"));
         if (email == "") return 2;
         var password = command == "--bootstrap" ? Prompt("Mật khẩu", true) : "";
@@ -172,7 +132,7 @@ internal static class Accounts
         if (command == "--bootstrap")
         {
             if (await db.Users.AnyAsync()) { Console.Error.WriteLine("Đã khởi tạo."); return 3; }
-            user = new Person { Email = email, UserName = email, FullName = "Quản trị hệ thống", SuperAdmin = true, EmailConfirmed = true };
+            user = new Person { Email = email, UserName = email, FullName = "Quản trị hệ thống", SystemRole = Roles.Super, CreatedAt = DateTimeOffset.UtcNow, EmailConfirmed = true };
             if (password.Length > 256 || !(await users.CreateAsync(user, password)).Succeeded)
             {
                 Console.Error.WriteLine("Kiểm tra email và độ mạnh mật khẩu.");

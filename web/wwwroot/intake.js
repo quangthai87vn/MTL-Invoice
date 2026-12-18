@@ -58,9 +58,9 @@ async function intakeList(){
     const body=rows.map((row,i)=>{
       if(view==="mailboxes"){
         const m=row.current;
-        return [`<strong>${esc(row.name)}</strong><small>${esc(row.taxId)}</small>`,
+        return [`<strong>${esc(row.name)}</strong><small>${esc(row.taxId)}</small>${m?`<small>Kết nối · ${esc(row.connectedBy||"Chưa xác định")}</small>`:""}`,
           `${esc(m?.address||row.proposedEmail)}<small>${!m?"Email dự kiến":m.address!==row.proposedEmail?"Đề nghị đổi sang "+esc(row.proposedEmail):esc(m.host)+" · TLS 993"}</small>`,
-          !m?"—":`${m.paused?"Tạm dừng":m.automatic?m.minutes+" phút":"Thủ công"}<small>${esc(periods[m.portals])}</small>`,
+          !m?"—":`${m.paused?"Tạm dừng":m.automatic?m.minutes+" phút":"Thủ công"}<small>${esc(periods[m.portals])}</small><small>Quét gần nhất · ${row.lastScan?date(row.lastScan):"—"}</small>`,
           m?.running?badge("Đang quét"):m?.issue?badge("Lỗi IMAP","pending"):connectionBadge(row.status),
           intakeButton("box:"+i,m?"Quản lý":"Kết nối")];
       }
@@ -100,10 +100,10 @@ const scheduleData=d=>({from:d.from,minutes:Number(d.minutes),automatic:d.mode==
 async function intakeDone(note){
   closeBox();await loadMe();notify(note);
 }
-function configure(row){
+function configure(row,wizard=false){
   const m=row.current;
   const changed=m&&m.address!==row.proposedEmail;
-  dialog("Kiểm tra kết nối",mailboxIdentity(row)+
+  dialog("Kiểm tra kết nối",(wizard?governance.steps(2):"")+mailboxIdentity(row)+
     (changed?`<p class="info">Địa chỉ mới · ${esc(row.proposedEmail)}. Lịch sử cũ sẽ giữ nguyên.</p>`:"")+
     field("host","Máy chủ IMAP · TLS 993",m?.host||"",'placeholder="imap.example.org" maxlength=254')+
     field("username","Tên đăng nhập",changed?row.proposedEmail:m?.username||row.proposedEmail,"autocomplete=off")+
@@ -113,10 +113,10 @@ function configure(row){
       if(!form.isConnected)return;
       dialog("Xác nhận hộp thư",`<p class="info">Kết nối thành công · ${esc(row.proposedEmail)}</p><strong>${esc(row.name)} · MST ${esc(row.taxId)}</strong>`+
         field("taxId","Nhập lại MST để xác nhận","","autocomplete=off")+
-        settings(m&&!changed&&m.host===input.host&&m.username===input.username?m:null),
+        settings(m&&!changed&&m.host===input.host&&m.username===input.username?m:null)+(m?governance.proof("mailbox"):""),
         "Xác nhận và lưu",async (d,f)=>{
           await api(adminPath,{companyId:row.companyId,taxId:d.taxId,previousId:m?.id||null,ticket:result.ticket,schedule:scheduleData(d)});
-          if(f.isConnected)await intakeDone("Đã lưu kết nối.");
+          if(f.isConnected){if(wizard)await choose(row.companyId,"members");else await intakeDone("Đã lưu kết nối.")}
         });
     });
 }
@@ -128,9 +128,9 @@ function manageBox(row,i){
     (m.address!==row.proposedEmail?`<p class="info">Email dự kiến mới · ${esc(row.proposedEmail)}. Chọn Đổi kết nối để xác nhận.</p>`:"")+
     `<div class="row wrap">${intakeButton("runs:"+i,"Lịch sử quét")}${intakeButton("connect:"+i,"Đổi kết nối")}${intakeButton("test:"+i,"Thử IMAP")}
     ${m.paused||m.running?"":intakeButton("scan:"+i,"Quét ngay")}</div><p id="probeStatus" role="status"></p>`+
-    settings(m)+`<small>Lần tới · ${m.nextAt?date(m.nextAt):"—"} &nbsp; UID gần nhất · ${m.lastUid??"—"}</small>`,
+    settings(m)+`<small>Kết nối · ${esc(row.connectedBy||"Chưa xác định")} · Lần quét gần nhất · ${row.lastScan?date(row.lastScan):"—"}</small><small>Lần tới · ${m.nextAt?date(m.nextAt):"—"} &nbsp; UID gần nhất · ${m.lastUid??"—"}</small>`,
     "Lưu lịch quét",async (d,f)=>{
-      await api(adminPath+"/"+m.id+"/schedule",scheduleData(d));
+      await api(adminPath+"/"+m.id+"/schedule",{...scheduleData(d),adminVersion:m.adminVersion});
       if(f.isConnected)await intakeDone("Đã cập nhật lịch quét.");
     });
   const summary=$("syncFacts");
@@ -179,7 +179,7 @@ async function preview(row){
     },true);
 }
 async function intakeAction(value){
-  if(!me?.superAdmin)return;
+  if(!me?.systemAdmin)return;
   const [,act,i]=value.split(":"),row=rows[Number(i)];
   if(act==="runs")return show("runs",{companyId:row.companyId,mailboxId:row.current.id,address:row.current.address});
   if(act==="box")return manageBox(row,i);

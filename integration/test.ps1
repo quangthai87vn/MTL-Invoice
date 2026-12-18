@@ -1,5 +1,5 @@
 # Disposable Compose projects only. Keep workstation settings and secrets out of Compose.
-param([switch]$P0, [switch]$Demo, [switch]$P1, [switch]$P2, [switch]$P3, [switch]$P4, [switch]$P5, [switch]$ApiOnly)
+param([switch]$P0, [switch]$Demo, [switch]$P1, [switch]$P2, [switch]$P3, [switch]$P4, [switch]$P5, [switch]$P6, [switch]$ApiOnly)
 $ErrorActionPreference='Stop'
 if ($P5) {
     if ($P0 -or $Demo -or $P1 -or $P2 -or $P3 -or $P4 -or $ApiOnly) {throw 'Run the P5 drill separately.'}
@@ -8,6 +8,11 @@ if ($P5) {
 }
 Push-Location -LiteralPath (Split-Path -Parent $PSScriptRoot)
 $project='mtl-invoice-fixture-'+[Guid]::NewGuid().ToString('N')
+if($P6){
+    if($P0 -or $P1 -or $P2 -or $P3 -or $P4 -or $Demo -or $ApiOnly){throw 'Run P6 separately'}
+    $P2=$true
+    $project='mtl-invoice-fixture-p6-'+[Guid]::NewGuid().ToString('N')
+}
 $root=Join-Path $PWD ".work/$project"
 $restored="$project-restored"
 $prior=@($env:MTL_TAG,$env:MTL_SECURE_COOKIE,$env:MTL_TEST_SUITE)
@@ -29,7 +34,7 @@ try {
     if ($P4) { $P3=$true }
     if ($P3) { $P2=$true }
     if ($P0 -and $P1) {throw 'Run P1 separately from P0.'}
-    $env:MTL_TAG=if($P4){'p4-check'}elseif($P3){'p3-check'}elseif($P1){'p1-check'}elseif($P2){'p2-check'}else{'check'}
+    $env:MTL_TAG=if($P6){'p6-check'}elseif($P4){'p4-check'}elseif($P3){'p3-check'}elseif($P1){'p1-check'}elseif($P2){'p2-check'}else{'check'}
     $env:MTL_SECURE_COOKIE='false'
     if ($P2 -and ($P1 -or $P0)) {throw 'Run P2 separately.'}
     $env:MTL_TEST_SUITE=if($P2){'p2'}elseif($P0){'p0'}else{'basic'}
@@ -61,12 +66,32 @@ try {
     }
     @('root@example.org','Fixture-only-Password-321!') | & docker @compose exec -T web dotnet MTLInvoice.Web.dll --bootstrap
     if($LASTEXITCODE -ne 0){throw 'Bootstrap failed'}
+    if($P6){
+        Invoke-FixtureCompose exec -T web node /fixture/p6-check.cjs
+        # A second process exercises session revocation in a fresh rate-limit window.
+        Invoke-FixtureCompose restart web
+        Invoke-FixtureCompose up -d --no-build --wait
+        & "$PSScriptRoot/p6-race.ps1" -Project $project
+        Invoke-FixtureCompose exec -T web node /fixture/p6-browser.cjs
+        Invoke-FixtureCompose cp web:/tmp/screens "$root/screens"
+        Invoke-FixtureCompose cp web:/tmp/mtl-bundle.zip "$root/mtl-bundle.zip"
+        python -X utf8 -B integration/p6-bundle.py "$root/mtl-bundle.zip"
+        if($LASTEXITCODE){throw 'Bundle check failed'}
+        $leaks=& docker @compose logs web db 2>&1 | Select-String 'fixture-mail-secret|Fixture-only-Password|#invite=|passwordHash=|[?&]token='
+        if($leaks){throw 'Sensitive fixture value in logs'}
+        Write-Output "PASS P6 reports, screenshots in $root"
+        return
+    }
     if($P2){
         Invoke-FixtureCompose exec -T web node /fixture/check.cjs --p0
         if($P3){Invoke-FixtureCompose exec -T web node /fixture/p2-data.cjs --books}
         else{Invoke-FixtureCompose exec -T web node /fixture/p2-data.cjs}
         Invoke-FixtureCompose cp web:/tmp/source/. "$root/history"
         Invoke-FixtureCompose exec -T web node /fixture/p2-check.cjs
+        # Reproduce one scoped P5 membership without enabling new Admin grants through the API.
+        $scoped='UPDATE "Members" SET "Role"=''Admin'' WHERE "UserId"=(SELECT "Id" FROM "AspNetUsers" WHERE "Email"=''admin@example.org''); DELETE FROM "Sessions" WHERE "UserId"=(SELECT "Id" FROM "AspNetUsers" WHERE "Email"=''admin@example.org'');'
+        $scoped | & docker @compose exec -T db psql -v ON_ERROR_STOP=1 -U postgres -d invoice
+        if($LASTEXITCODE){throw 'Scoped user setup failed'}
         Invoke-FixtureCompose restart web
         Invoke-FixtureCompose up -d --no-build --wait
         Invoke-FixtureCompose exec -T web node /fixture/p2-check.cjs --resume

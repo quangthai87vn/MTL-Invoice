@@ -1,5 +1,7 @@
 # MTL Invoice Web P5 trên Docker
 
+> Với nhánh P6 xem [Docker P6 và Ubuntu](P6-DEPLOYMENT.md).
+
 Để cài từ GitHub, chuyển kho cũ, cập nhật bằng Git hoặc vận hành thường ngày, xem [hướng dẫn máy chủ Ubuntu](UBUNTU.md). Mục 3 bên dưới dùng gói nguồn.
 
 **Chỉ áp dụng cho bản thử P5, trong dự án riêng. Chưa triển khai production.** Không chạy `start`, `update` hoặc `restore` trên bộ cài mật khẩu chung trước P1. Giữ nguyên bản sao lưu cùng mã nguồn cũ. Xem [nghiệm thu và thí điểm P5](P5.md), [giao diện P4](P4.md), [hướng dẫn P3](P3.md), [nhập lịch sử P2](P2.md) và [quyền tài khoản P1](P1.md).

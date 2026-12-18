@@ -4,6 +4,11 @@ namespace MTLInvoice.Web;
 
 internal sealed class Mailbox
 {
+    public Guid? CreatedByUserId { get; set; }
+    public DateTimeOffset? CreatedAt { get; set; }
+    public Guid? UpdatedByUserId { get; set; }
+    public DateTimeOffset? UpdatedAt { get; set; }
+    public int AdminVersion { get; set; } = 1;
     public Guid Id { get; set; } = Guid.NewGuid();
     public Guid CompanyId { get; set; }
     public string Address { get; set; } = "";
@@ -31,6 +36,7 @@ internal sealed class SyncRun
     public Guid CompanyId { get; set; }
     public Guid MailboxId { get; set; }
     public Guid? RequestedBy { get; set; }
+    public Guid? RequestedSession { get; set; }
     public string State { get; set; } = "";
     public DateTimeOffset QueuedAt { get; set; }
     public DateTimeOffset? StartedAt { get; set; }

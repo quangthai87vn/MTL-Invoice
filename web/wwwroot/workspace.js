@@ -49,7 +49,7 @@ const workspace=(()=>{
         badge(roles[x.role]),act("bills:"+x.id,x.bills+" hóa đơn","","link"),act("pending:"+x.id,x.pending+" thư","","link"),
         company.id===x.id?badge("Đang chọn","ok"):button("choose:"+x.id,"Chọn","","link")]);
       el.innerHTML=`${d.mailIssue?`<div class="alert row wrap spread" role="alert"><strong>Hộp thư gặp lỗi. Dữ liệu mới có thể chưa đầy đủ.</strong>
-        ${me.superAdmin?act("issue","Kiểm tra hộp thư","mail"):"Hãy liên hệ quản trị viên hệ thống."}</div>`:""}
+        ${me.systemAdmin?act("issue","Kiểm tra hộp thư","mail"):"Hãy liên hệ quản trị viên hệ thống."}</div>`:""}
         <div id="metrics">${books.stats(d.totals,true)}</div>
         <div class="homeGrid">
           <section class="panel pad"><h2>Tiến độ đối soát</h2>${progress}
@@ -66,19 +66,7 @@ const workspace=(()=>{
     finally{el.removeAttribute("aria-busy")}
   }
   function permissions(){
-    const matrix=[
-      ["Xem hóa đơn, hàng hóa và số liệu",4],
-      ["Đối soát, ghi chú và xử lý thư",3],
-      ["Tải XML gốc và xuất Excel",3],
-      ["Tạo công ty, sửa hồ sơ và email dự kiến",2],
-      ["Mời và gỡ Kế toán hoặc Chỉ xem",2],
-      ["Phân công xử lý thư và xem nhật ký công ty",2],
-      ["Chỉ định Admin, khóa tài khoản và thu hồi phiên",1],
-      ["Kết nối email, đặt lịch và quét thủ công",1],
-      ["Truy cập kho chung, cách ly và nhật ký hệ thống",1]
-    ];
-    return table(["Chức năng",...Object.values(roles)],matrix.map(([label,count])=>[label,
-      ...Object.keys(roles).map((_,i)=>i<count?badge("Có","ok"):"Không")]));
+    return table(["Chức năng",...Object.values(roles)],me.permissions.matrix.map(r=>[esc(r.name),...r.rights.map(v=>v==="—"?v:badge(v,"ok"))]));
   }
   async function assignments(row){
     const guard=requestId;
@@ -100,6 +88,7 @@ const workspace=(()=>{
     dialog("Lọc nhật ký",`<p>Thời gian Việt Nam (UTC+7) · Tính cả ngày kết thúc.</p><div class="two">${companies}
       ${optionsField("source","Nguồn thao tác",{"":"Tất cả",...sourceNames},criteria.source)}
       ${input("actor","Tên người thực hiện")}${input("target","Đối tượng · tên hoặc ID")}
+      ${input("actorId","ID người thực hiện")}${input("targetId","ID đối tượng")}
       ${input("from","Từ ngày","date")}${input("to","Đến ngày","date")}
       ${input("action","Mã thao tác","search")}
       ${optionsField("result","Kết quả",{"":"Tất cả",success:"Thành công",denied:"Từ chối (4xx)",error:"Lỗi (5xx)"},criteria.result)}</div>
@@ -113,7 +102,7 @@ const workspace=(()=>{
   function applyAudit(){
     page=1;
     const labels={source:sourceNames,result:{success:"Thành công",denied:"Từ chối",error:"Lỗi"},scopeId:Object.fromEntries(me.companies.map(c=>[c.id,c.name]))};
-    const names={scopeId:"Công ty",actor:"Người",target:"Đối tượng",source:"Nguồn",from:"Từ",to:"Đến",action:"Mã",result:"Kết quả"};
+    const names={actorId:"ID người",targetId:"ID đích",scopeId:"Công ty",actor:"Người",target:"Đối tượng",source:"Nguồn",from:"Từ",to:"Đến",action:"Mã",result:"Kết quả"};
     const text=Object.entries(criteria).map(([k,v])=>names[k]+" · "+(labels[k]?.[v]||v)).join("  /  ");
     $("auditCriteria").innerHTML=text?`<span>${esc(text)}</span>${act("clear","Xóa lọc","x","link")}`:"";
     return list();
@@ -122,6 +111,7 @@ const workspace=(()=>{
     const [,cmd,id]=raw.split(":");
     if(cmd==="next"||cmd==="prev"){page+=cmd==="next"?1:-1;return reload()}
     if(cmd==="retry")return reload();
+    if(cmd==="by"){criteria={actorId:id};return applyAudit()}
     if(cmd==="audit")return auditTools();
     if(cmd==="clear"){criteria={};return applyAudit()}
     if(cmd==="links")return assignments(rows.find(x=>(x.userId||x.id)===id));

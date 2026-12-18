@@ -1,6 +1,6 @@
 const {chromium}=require("/srv/.playwright/package");
 const assert=require("node:assert/strict"),fs=require("node:fs");
-const {browserLogin}=require("./session.cjs");
+const {browserLogin,otp}=require("./session.cjs");
 const {A,B,ha}=JSON.parse(fs.readFileSync("/tmp/p1-state"));
 const aid=A.split("/").pop(),bid=B.split("/").pop();
 const action=name=>'[data-act="'+name+'"]';
@@ -32,6 +32,7 @@ async function choose(page,id){
   p.on("pageerror",e=>errors.push(e.message));p.setDefaultTimeout(6500);
   await p.goto("http://localhost:8080/");await p.waitForSelector("#login");
   await p.screenshot({path:"/tmp/screens/signin.png"});
+  const proof=()=>p.fill("#box [name=confirmCode]",otp(fs.readFileSync("/data/fixture-mfa","utf8")));
   await browserLogin(p);
   await companies(p);
   await p.waitForSelector("#list tbody tr");await p.waitForSelector("#legacy");
@@ -39,15 +40,15 @@ async function choose(page,id){
   await p.screenshot({path:"/tmp/screens/companies.png"});
   await p.click(action("new"));await p.waitForSelector("#box input[name=taxId]");
   await p.keyboard.press("Escape");await p.waitForSelector("#box",{state:"hidden"});
-  await p.click(action("nav:members"));await p.waitForSelector(action("grant:"+ha));
+  await p.click(action("staff:"+aid));await p.waitForSelector(action("grant:"+ha));
   await p.click(action("invite"));await p.fill("#box [name=email]","pending@example.org");
-  await p.click("#box [type=submit]");await p.waitForSelector("#invitation");
+  await proof();await p.click("#box [type=submit]");await p.waitForSelector("#box input[readonly]");assert.equal(await p.locator("#invitation").count(),0);
   await p.keyboard.press("Escape");
   await p.click(action("nav:invitations"));await p.waitForSelector("#list tbody tr");
   await p.click(action("theme"));await p.click("[data-act^='cancel:']");
   await p.click("#box [type=submit]");await p.waitForSelector("#list .empty");
   await p.click(action("theme"));
-  for(const section of ["roles","audit","accounts","log"]){
+  for(const section of ["roles","accounts","log"]){
     await p.click(action("nav:"+section));await p.waitForSelector("#list tbody tr");
     await width(p,768);await width(p,320);await width(p,1366);
   }
@@ -58,9 +59,9 @@ async function choose(page,id){
     const response=await route.fetch();started();await held;
     await route.fulfill({response}).catch(()=>{});
   },{times:1});
-  await p.click(action("nav:members"));await waiting;
+  await companies(p);await p.click(action("staff:"+aid));await waiting;
   await choose(p,bid);proceed();
-  await p.click(action("nav:members"));await p.waitForSelector("#list tbody tr");
+  await p.click(action("staff:"+bid));await p.waitForSelector("#list tbody tr");
   assert(!await p.locator("#list").getByText("admin@example.org").count());
   assert.match(await p.innerText(".company"),/An Phát/);
   const ctx=await b.newContext({viewport:{width:390,height:844}});
@@ -80,19 +81,21 @@ async function choose(page,id){
   const two=await ctx.newPage();
   await two.goto("http://localhost:8080/");await companies(two);
   assert.match(await two.innerText(".company"),/MTL Technology/);
-  await choose(p,aid);await p.click(action("nav:members"));
+  await choose(p,aid);await p.click(action("staff:"+aid));
   await p.click(action("grant:"+ha));await p.click(action("remove:"+ha));
-  assert.match(await p.innerText("#box"),/Nguyễn Thu Hà.*MTL Technology/);
+  assert.match(await p.innerText("#box"),/ha@example.org.*MTL Technology/);await proof();
   await p.click("#box [type=submit]");await p.waitForSelector("#box",{state:"hidden"});
   for(const page of [one,two]){
     const status=await page.evaluate(async path=>(await fetch("/api/"+path)).status,A);
-    assert.equal(status,404);
+    assert.equal(status,401);
     await page.evaluate(()=>document.dispatchEvent(new Event("visibilitychange")));
-    await page.locator(".company").getByText("An Phát").waitFor();
-    await page.waitForSelector("#list tbody tr");
-    assert(!await page.locator("#list").getByText(/MTL Technology/).count());
-    assert.match(await page.innerText("#list"),/Chỉ xem/);
+    await page.waitForSelector("#login");
+    assert.equal(await page.locator("#content").innerText(),"");
   }
+  await browserLogin(one,"ha@example.org",null);
+  await companies(one);
+  assert(!await one.locator("#list").getByText(/MTL Technology/).count());
+  assert.match(await one.innerText("#list"),/Chỉ xem/);
   assert.deepEqual(privateCalls,[]);
   assert.deepEqual(errors,[]);
   await p.click(action("logout"));await p.waitForSelector("#password");

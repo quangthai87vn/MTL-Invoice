@@ -13,7 +13,7 @@
  <nav><a class="back" href="/">Quản trị</a><button id="setup"><svg aria-hidden="true"><use href="/icons.svg#setup"/></svg>Cấu hình</button><button id="logout" aria-label="Đăng xuất" title="Đăng xuất"><svg aria-hidden="true"><use href="/icons.svg#exit"/></svg></button></nav>
 </div></header>
 <main class="wrap">
- <div class="line title"><div><h1>Hóa đơn đầu vào</h1><small>Kho chung · Chỉ Super Admin</small><p id="status" role="status"></p></div>
+ <div class="line title"><div><h1>Hóa đơn đầu vào</h1><small>Kho cũ · Theo hộp thư · Có thể gồm XML khác MST. Sử dụng sổ công ty để đối soát.</small><p id="status" role="status"></p></div>
  <button id="scan" class="primary"><svg aria-hidden="true"><use href="/icons.svg#refresh"/></svg>Quét ngay</button></div>
  <div id="issues" role="alert" hidden></div>
  <section class="panel">
@@ -60,6 +60,7 @@
    <label>Email nguồn<input name="address" type="email" placeholder="ketoan@example.org" autocomplete="off" required></label>
    <label>Máy chủ IMAP · TLS 993<input name="host" placeholder="imap.example.org" autocomplete="off" required></label>
    <label>Tên đăng nhập IMAP<input name="user" placeholder="Mặc định dùng email" autocomplete="off"></label>
+   <label>Mã xác thực của bạn<input name="proof" inputmode="numeric" pattern="[0-9]{6}" autocomplete="one-time-code" required></label>
    <label>Mật khẩu ứng dụng<input name="secret" type="password" autocomplete="new-password" required></label>
   </div>
   <small>Chỉ đọc INBOX. Khi sửa, nhập lại mật khẩu. Mỗi địa chỉ nhận dùng một cấu hình riêng.</small>

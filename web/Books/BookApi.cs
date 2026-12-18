@@ -12,6 +12,7 @@ internal static partial class BookApi
     public static void MapBooks(this WebApplication app, RouteGroupBuilder v2)
     {
         var books = v2.MapGroup(Prefix).RequireAuthorization();
+        v2.MapPost("/admin/company-reports", Bundle).RequireAuthorization("Intake").RequireRateLimiting("signin");
         books.MapGet("/overview", Overview);
         books.MapGet("/invoices", List);
         books.MapGet("/invoices/{id:guid}", Detail);
@@ -26,7 +27,7 @@ internal static partial class BookApi
         app.MapPost("/api/v2" + Prefix + "/exports", Export).RequireAuthorization().RequireRateLimiting("signin");
     }
 
-    static bool CanEdit(CompanyInfo co) => co.Role is Roles.Admin or Roles.Accountant or Roles.Super;
+    static bool CanEdit(CompanyInfo co) => Roles.CanEdit(co.Role);
     static Task<CompanyInfo?> Access(InvoiceDb db, HttpContext http, Guid companyId) =>
         Organizations.Visible(db, http.Actor()).SingleOrDefaultAsync(x => x.Id == companyId);
     static IResult Deny() => Results.StatusCode(403);
@@ -96,7 +97,7 @@ internal static partial class BookApi
             stamp = f.Stamp(companyId, revision),
             suspect = await db.Invoices.CountAsync(i => i.CompanyId == companyId && i.Suspect, ct),
             pending = await Queue(db, companyId).CountAsync(x => x.State == "Open", ct),
-            quarantine = co.Role == Roles.Super ? (int?)await db.Quarantine.CountAsync(x => x.CompanyId == companyId && x.ResolvedAt == null, ct) : null
+            quarantine = c.Actor().IsSystemAdmin ? (int?)await db.Quarantine.CountAsync(x => x.CompanyId == companyId && x.ResolvedAt == null, ct) : null
         });
     }
 

@@ -23,8 +23,9 @@ async function main(){
   await view.login("viewer@example.org");
   fs.mkdirSync(out,{recursive:true});
   const email="accountant@example.org";
-  const {token}=await r(bc+"invitations",{email,role:"Viewer"});
+  const token=require("./session.cjs").takeInvite((await r(bc+"invitations",{email,role:"Viewer"})).id);
   await acc.request("v2/invitations/accept",{email,token});
+  await acc.request("v2/me",null,401);await acc.login(email);
   const pages=await Promise.all([1,2,3].map(page=>get({page,pageSize:25})));
   assert.deepEqual(pages.map(p=>p.items.length),[25,25,1]);
   assert.equal(new Set(pages.flatMap(p=>p.items.map(i=>i.id))).size,51);
@@ -104,6 +105,8 @@ async function final(){
   save("expected.json",JSON.stringify({...expected,concurrent:all}));
   const member=(await r(co+"members")).items.find(x=>x.email==="accountant@example.org");
   await r(co+"members/"+member.userId+"?version="+member.version,null,200,"DELETE");
+  await acc.request(file(job.id),null,401);
+  await acc.login("accountant@example.org");
   await acc.request(file(job.id),null,404);
   await acc.request(bills,null,404);
   await acc.request(bills+"/"+before.items[0].id+"/xml",null,404);

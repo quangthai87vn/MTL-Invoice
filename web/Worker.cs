@@ -1,4 +1,5 @@
 using System.Globalization;
+using Microsoft.EntityFrameworkCore;
 using System.Net.Mail;
 
 namespace MTLInvoice.Web;
@@ -40,11 +41,19 @@ internal sealed class InvoiceWorker : BackgroundService
     private volatile Snapshot snapshot = new([],null,new(),null);
     private volatile string progress = "";
     private bool busy, manual;
+    private Guid requestedSession;
+    private readonly IServiceScopeFactory scopes;
+    public bool Conflicts(string address)
+    {
+        lock (gate)
+            return (busy || manual || settings.Automatic) && settings.Accounts.Any(a => a.Enabled && a.Address == address);
+    }
     private DateTimeOffset? next;
     public Snapshot Data => snapshot;
     public Preferences Settings => settings;
-    public InvoiceWorker(Vault store)
+    public InvoiceWorker(Vault store, IServiceScopeFactory scopeFactory)
     {
+        scopes = scopeFactory;
         vault = store;
         settings = vault.Load<Preferences>("settings") ?? new([], Options.First, 5, "off", true);
         // The SQL restore pauses company inboxes. Pause the encrypted legacy schedule
@@ -114,11 +123,12 @@ internal sealed class InvoiceWorker : BackgroundService
         return p with { Accounts = p.Accounts.Where(x=>x.Address!=a.Address).Append(a).OrderBy(x=>x.Address).ToArray() };
     }
 
-    public bool RunNow()
+    public bool RunNow(Guid session)
     {
         lock(gate)
         {
             if (busy || manual || !settings.Accounts.Any(a=>a.Enabled)) return false;
+            requestedSession = session;
             manual = true;
             if(signal.CurrentCount==0) signal.Release();
             return true;
@@ -158,9 +168,31 @@ internal sealed class InvoiceWorker : BackgroundService
                 try
                 {
                     issues.Clear();
+                    await using var scope = scopes.CreateAsyncScope();
+                    var db = scope.ServiceProvider.GetRequiredService<InvoiceDb>();
+                    if (forced && await Security.Current(db, requestedSession) is not { IsSystemAdmin: true })
+                    {
+                        progress = "Đã hủy quét do quyền thay đổi";
+                        lock (gate) busy = false;
+                        continue;
+                    }
+                    // Company mailboxes own the schedule. Never scan the same active
+                    // address from the legacy archive, including after an upgrade.
+                    var active = await db.Mailboxes.Where(m => m.RetiredAt == null)
+                        .Select(m => m.Address).ToArrayAsync(ct);
+                    foreach (var address in active)
+                        if (p.Accounts.Any(a => a.Enabled && a.Address == address))
+                            issues[address] = "Đã chuyển sang sổ công ty. Tắt hộp thư này trong kho cũ.";
+                    if (!p.Accounts.Any(a => a.Enabled && !active.Contains(a.Address)))
+                    {
+                        progress = "Hộp thư đã chuyển sang sổ công ty";
+                        lock (gate) busy = false;
+                        await signal.WaitAsync(TimeSpan.FromMinutes(p.Minutes),ct);
+                        continue;
+                    }
                     progress="Đang kết nối IMAP…";
                     var opts=new Options(vault.Archive, p.From, p.Portals!="off", p.Automatic) { MisaOnly=p.Portals=="misa" };
-                    var sources=p.Accounts.Where(a=>a.Enabled).Select(a=>new Inbox(a.Address, ImapReader.Id(a)));
+                    var sources=p.Accounts.Where(a=>a.Enabled && !active.Contains(a.Address)).Select(a=>new Inbox(a.Address, ImapReader.Id(a)));
                     var rows=new List<Outcome>();
                     var result=await engine.RunAsync(sources,opts,forced,update=>{
                         if(update.Row!=null) rows.Add(update.Row);

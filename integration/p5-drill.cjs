@@ -91,11 +91,13 @@ async function download(client,id,filter={}){
   assert.equal(job.bills,doc.total);assert.equal(job.lines,doc.lines);assert.equal(bytes.slice(0,2).toString(),"PK");
   return {url,bytes};
 }
+const p6=fs.existsSync("/srv/wwwroot/admin.js");
 async function grant(A,client,create){
-  const {token}=await r(company(A)+"invitations",{email:operator,role:"Accountant"});
+  const invite=await r(company(A)+"invitations",{email:operator,role:"Accountant"});
+  const token=p6?require("./session.cjs").takeInvite(invite.id):invite.token;
   if(create)await client.refresh();
   await client.request("v2/invitations/accept",{token,email:operator,...(create?{fullName:"Kế toán thử A",password}:{})});
-  if(create)await client.login(operator);
+  if(create||p6)await client.login(operator);
 }
 async function matrix({A,B,b},baseline){
   const a=company(A),bc=company(B),client=session(),req=client.request;
@@ -118,6 +120,7 @@ async function matrix({A,B,b},baseline){
   await req(a+"exports",{scope:"mailbox",mailboxId:b,stamp:"invalid"},404);
   const m=(await r(a+"members")).items.find(x=>x.email===operator);
   await r(a+"members/"+m.userId+"?version="+m.version,{},200,"DELETE");
+  if(p6){await req(file,null,401);await client.login(operator)}
   for(const url of [file,a+"invoices/"+own.id+"/xml",a+"invoices",a+"overview"])await req(url,null,404);
   await grant(A,client,false);
   const state=await req(file,null,[200,410]);
@@ -127,13 +130,14 @@ async function matrix({A,B,b},baseline){
     const role=async role=>{
       const current=(await r(a+"members")).items.find(x=>x.userId===m.userId);
       await r(a+"members/"+m.userId,{version:current.version,role},200,"PUT");
+      if(p6){await req(roleFile,null,401);await client.login(operator)}
     };
     await role("Viewer");
     await req(roleFile,null,403);
     await role("Accountant");
     await req(roleFile,null,410);
     const newFile=(await download(client,A)).url;
-    await r(admin+"users/"+m.userId,{operation:"revoke"});
+    await r(admin+"users/"+m.userId,{operation:"revoke",version:p6?(await r(admin+"users?q="+operator)).items[0].adminVersion:undefined});
     await req(newFile,null,401);
     const fresh=session();await fresh.login(operator);
     await fresh.request(newFile,null,410);
@@ -232,6 +236,45 @@ async function verifyRecovery(ctx,extended){
     imapTests:active.length*(extended?10:1),foreignCompany:404,matchingKeyHashes:true});
   console.log("PASS P5",flag,"identical XML and keys, paused schedules, IMAP secrets usable, old sessions and reports invalid");
 }
+async function convert(ctx){
+  const address="scoped@example.org",client=session();
+  function cli(command,input=""){
+    const output=require("node:child_process").execFileSync("dotnet",["MTLInvoice.Web.dll",command],
+      {input:input+"\n",encoding:"utf8",stdio:["pipe","pipe","pipe"]});
+    return output.trim().split("\n").pop();
+  }
+  if(flag==="before"){
+    const {token}=await r(company(ctx.A)+"invitations",{email:address,role:"Admin"});
+    await client.refresh();
+    await client.request("v2/invitations/accept",{token,email:address,password,fullName:"Quản trị công ty cũ"});
+    ctx.legacy=await client.login(address);
+  }else await client.login(address,password,ctx.legacy);
+  const before=await client.request("v2/me");
+  assert.equal(before.companies.length,1);
+  assert.equal(before.companies[0].role,"Admin");
+  await client.request(boxes,null,403);
+  await client.request(company(ctx.B)+"invoices",null,404);
+  if(!p6)return;
+  assert.equal(before.systemRole,"None");
+  await client.request("v2/companies",profile(companies.B),403);
+  const list=JSON.parse(cli("--admin-preview"));
+  assert.equal(list.length,1);
+  assert.equal(list[0].UserId,before.id);
+  const count=(await r(admin+"users")).total;
+  for(let i=0;i<2;i++){
+    cli("--admin-convert","CONFIRM "+before.id);
+    assert.deepEqual(JSON.parse(cli("--admin-preview")),[]);
+  }
+  await client.request("v2/me",null,401);
+  await client.login(address,password,ctx.legacy);
+  const after=await client.request("v2/me");
+  assert.equal(after.systemRole,"Admin");
+  assert.equal(after.companies.length,2);
+  await client.request(boxes);
+  assert.equal((await r(admin+"users")).total,count);
+  assert.equal((await r(admin+"audit-events?targetId="+before.id+"&action=--admin-convert")).total,1);
+  console.log("PASS P6 scoped Admin preserved, preview, explicit conversion twice, one audit, same users");
+}
 async function main(){
   if(flag==="generate")return makeSource();
   fs.mkdirSync(out,{recursive:true});
@@ -258,15 +301,16 @@ async function main(){
     assert.deepEqual(fingerprints("/data/intake"),ctx.saved.proof.archive);
     await transfer(alpha,ctx.A,false);await transfer(beta,ctx.B,false);
   }
+  if(process.argv[3]==="P6")await convert(ctx);
   ctx.regrantStatus=await matrix(ctx,begin);
   if(!begin){
     await scan(ctx.b);
     assert.equal((await r(admin+"quarantine")).total,2);
-    await r(company(ctx.A).slice(0,-1),profile(companies.A,next),200,"PATCH");
+    await r(company(ctx.A).slice(0,-1),{...profile(companies.A,next),adminVersion:(await r("v2/me")).companies.find(x=>x.id===ctx.A).adminVersion},200,"PATCH");
     ctx.n=await connect(ctx.A,companies.A,next,ctx.a);
     await r(boxes+"/"+ctx.a+"/scan",{},404);
     await transfer(next,ctx.A,true);await scan(ctx.n);
-    await r(boxes+"/"+ctx.n+"/schedule",{...options,automatic:true});
+    await r(boxes+"/"+ctx.n+"/schedule",{...options,automatic:true,adminVersion:(await r(boxes)).items.find(x=>x.companyId===ctx.A).current.adminVersion});
     for(let i=0;i<150;i++){
       const current=(await r(boxes)).items.find(x=>x.companyId===ctx.A).current;
       if(current.automatic&&!current.running&&current.nextAt&&new Date(current.nextAt)>Date.now())break;

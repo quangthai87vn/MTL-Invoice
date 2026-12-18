@@ -13,10 +13,11 @@ function otp(secret){
 }
 function session(){
   const cookies=new Map();
-  let csrf;
+  let csrf,authenticator;
+  const p6=fs.existsSync("/srv/wwwroot/admin.js");
   const cookie=()=>[...cookies].map(([k,v])=>k+"="+v).join("; ");
   async function request(path,body,expected=200,method=body?"POST":"GET",token=csrf){
-    const r=await fetch(base+path,{method,headers:{"Content-Type":"application/json","X-CSRF":token||"",Cookie:cookie()},
+    const r=await fetch(base+path,{method,headers:{...(p6&&authenticator&&method!=="GET"&&!path.startsWith("v2/auth/")?{"X-Confirm-Code":otp(authenticator),"X-Reason":"review"}:{}),"Content-Type":"application/json","X-CSRF":token||"",Cookie:cookie()},
       body:body?JSON.stringify(body):undefined});
     for(const s of r.headers.getSetCookie()){
       const [name,value]=s.split(";")[0].split("=");
@@ -46,9 +47,10 @@ function session(){
       assert.equal(result.mfa,false);
     }
     await refresh();
+    authenticator=key;
     return key;
   }
-  return {request,login,refresh,cookie};
+  return {request,login,refresh,cookie,confirm:key=>{authenticator=key}};
 }
 async function browserLogin(page,address=email,key=fs.readFileSync(keyFile,"utf8")){
   await page.goto("http://localhost:8080/");
@@ -61,4 +63,9 @@ async function browserLogin(page,address=email,key=fs.readFileSync(keyFile,"utf8
   }
   await page.locator("#shell").waitFor();
 }
-module.exports={session,browserLogin,email,password,base,otp};
+function takeInvite(id){
+  const text=require("node:child_process").execFileSync("dotnet",["MTLInvoice.Web.dll","--take-invite"],{
+    input:id+"\n",encoding:"utf8",stdio:["pipe","pipe","pipe"]});
+  return text.trim().split("\n").pop();
+}
+module.exports={takeInvite,session,browserLogin,email,password,base,otp};

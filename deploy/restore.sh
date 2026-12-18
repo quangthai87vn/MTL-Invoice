@@ -6,7 +6,7 @@ src=$(cd "$1" && pwd)
 cd "$(dirname "$0")/.."
 umask 077
 case "$(cat "$src/format")" in
-    mtl-invoice-p1|mtl-invoice-p2|mtl-invoice-p3) ;;
+    mtl-invoice-p1|mtl-invoice-p2|mtl-invoice-p3|mtl-invoice-p6) ;;
     *) echo 'Use the matching backup version.' >&2; exit 1 ;;
 esac
 (cd "$src" && sha256sum format volumes.tar.gz invoice.dump db_owner db_password | cmp - SHA256SUMS)

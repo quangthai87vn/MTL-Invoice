@@ -60,6 +60,8 @@ volumes:
   keys:
   pgdata:
 networks:
+  default:
+    internal: false
   private:
     internal: true
 secrets:

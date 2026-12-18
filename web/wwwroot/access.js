@@ -42,16 +42,16 @@ const sections={
   home:["Tổng quan","home"],
   invoices:["Hóa đơn đầu vào","bill"],tasks:["Thư cần xử lý","mail"],
   mailboxes:["Cấu hình email","controls"],runs:["Lịch sử quét","clock"],history:["Nhập lịch sử","history"],quarantine:["Cách ly XML","alert"],
-  companies:["Công ty","bank"],members:["Người dùng","users"],roles:["Phân quyền","shield"],
-  audit:["Nhật ký hoạt động","journal"],accounts:["Tài khoản hệ thống","lock"],log:["Nhật ký hệ thống","system"]
+  companies:["Công ty","bank"],members:["Nhân viên công ty","users"],roles:["Phân quyền","shield"],
+  audit:["Nhật ký hoạt động","journal"],accounts:["Người dùng","users"],offers:["Lời mời đang chờ","invite"],log:["Nhật ký hệ thống","system"]
 };
 let me, company, view="invoices",page=1,q="",rows=[],requestId=0,controller,noticeTimer,searchDelay;
 let invite=location.hash.startsWith("#invite=")?location.hash.slice(8):"";
 if(invite)history.replaceState(null,"",location.pathname);
-const manager=()=>me.superAdmin||company?.role==="Admin";
+const manager=()=>me.systemAdmin||company?.role==="Admin";
 const scope=()=>"/companies/"+company.id;
 const companyKey=()=>"mtl.company."+me.id;
-const role=()=>me.superAdmin?"SuperAdmin":company?.role;
+const role=()=>me.systemAdmin?me.systemRole:company?.role;
 const isDark=()=>document.documentElement.classList.contains("dark");
 document.documentElement.classList.toggle("dark",localStorage.getItem("mtl.theme")==="dark");
 function notify(message){
@@ -79,6 +79,11 @@ function loginPage(){
 }
 async function api(path,body,method=body?"POST":"GET",signal){
   const headers={};
+  if(method!=="GET"&&$("edit")?.elements.confirmCode){
+    headers["X-Confirm-Code"]=$("edit").elements.confirmCode.value;
+    headers["X-Reason"]=$("edit").elements.reason.value;
+    if(body){const {confirmCode,reason,...safe}=body;body=safe}
+  }
   if(method!=="GET"){
     headers["Content-Type"]="application/json";
     headers["X-CSRF"]=(await api("/auth/csrf")).token;
@@ -87,11 +92,11 @@ async function api(path,body,method=body?"POST":"GET",signal){
   const data=await response.json().catch(()=>null);
   if(response.ok)return data;
   if(response.status===401&&me){loginPage();throw Error("Phiên đã hết hạn. Hãy đăng nhập lại.")}
-  throw Error(typeof data==="string"?data:({
+  throw Object.assign(Error(typeof data==="string"?data:({
     401:"Email, mật khẩu hoặc mã xác thực chưa đúng. Kiểm tra lại hoặc thử sau.",
-    403:"Bạn không có quyền thực hiện thao tác này.",404:"Không còn quyền truy cập mục này.",
+    403:"Quyền hoặc mã xác thực không hợp lệ.",409:"Dữ liệu đã thay đổi. Đóng biểu mẫu và tải lại.",404:"Không còn quyền truy cập mục này.",
     429:"Đã thử quá nhiều lần. Vui lòng chờ một phút."
-  })[response.status]||"Không thể hoàn tất. Vui lòng thử lại.");
+  })[response.status]||"Không thể hoàn tất. Vui lòng thử lại."),{status:response.status});
 }
 function dialog(title,html,submit,save,wide=false){
   closeBox();
@@ -106,7 +111,8 @@ function dialog(title,html,submit,save,wide=false){
     try{await save(Object.fromEntries(new FormData(form)),form)}
     catch(err){
       if(!form.isConnected)return notify(err.message);
-      const out=form.querySelector(".error");out.textContent=err.message;out.hidden=false;out.scrollIntoView({block:"nearest"});
+      const out=form.querySelector(".error");out.textContent=err.message;
+      if(err.status===409)out.insertAdjacentHTML("beforeend",button("reloadScope","Tải lại dữ liệu","refresh","link"));out.hidden=false;out.scrollIntoView({block:"nearest"});
     }finally{btn.disabled=false}
   };
   box.showModal();
@@ -124,20 +130,21 @@ async function loadMe(preferred){
   await show(view);
   if(invite)join();
 }
+const contextTitle=()=>me.systemAdmin&&["accounts","roles","offers","log","companies",...intakeViews].includes(view)?"Toàn hệ thống":(innerWidth>760?company?.name:company?.shortName)||"Chọn công ty";
 function navigation(){
   const scroll=$("side").querySelector("nav")?.scrollTop??menuScroll;
   const nav=["companies",...(manager()?["members","roles","audit"]:[])];
   if(!company||!manager())nav.splice(1);
-  if(me.superAdmin)nav.push(...intakeViews,"accounts","log");
+  if(me.systemAdmin)nav.push(...intakeViews,"accounts","log","roles","offers");
   if(!nav.includes(view)&&!(view==="invitations"&&nav.includes("members"))&&!(company&&(view==="home"||books.views.includes(view))))view="companies";
-  const menu=k=>button("nav:"+k,sections[k][0],sections[k][1],k===(view==="invitations"?"members":view)?"active":"");
+  const menu=k=>button("nav:"+k,sections[k][0],sections[k][1],k===(view==="offers"?"accounts":view==="invitations"||view==="members"?me.systemAdmin?"accounts":"members":view)?"active":"");
   $("side").innerHTML=`<div class="brand"><span class="logo">MTL</span><div>MTL Invoice<small>MỸ THO LAPTOP</small></div></div>
-    <nav>${company?'<h3>Nghiệp vụ</h3>'+menu('home')+books.views.map(menu).join(""):""}<h3>Doanh nghiệp</h3>${nav.filter(k=>![...intakeViews,"accounts","log"].includes(k)).map(menu).join("")}
-    ${me.superAdmin?`<h3>Đồng bộ</h3>${intakeViews.map(menu).join("")}<h3>Hệ thống</h3>${menu("accounts")}${menu("log")}
-      <a href="/legacy.html" id="legacy">${icon("archive")}Kho hóa đơn chung</a>`:""}</nav>
+    <nav>${company?'<h3>Nghiệp vụ</h3>'+menu('home')+books.views.map(menu).join(""):""}<h3>Doanh nghiệp</h3>${nav.filter(k=>![...intakeViews,"accounts","log","offers",...(me.systemAdmin?["members","roles","audit"]:[])].includes(k)).map(menu).join("")}
+    ${me.systemAdmin?`<h3>Đồng bộ</h3>${intakeViews.map(menu).join("")}<h3>Hệ thống</h3>${menu("accounts")}${menu("roles")}${menu("log")}
+      <a href="/legacy.html" id="legacy">${icon("archive")}Kho cũ · Theo hộp thư</a>`:""}</nav>
     <div class="bottom">${button("join","Nhận lời mời","invite")}${button("logout","Đăng xuất","logout")}</div>`;
   $("top").innerHTML=`${tool("menu","menu","Ẩn hoặc hiện menu")}
-    <button class="company" data-act="choose">${icon("bank")}<span>${esc((innerWidth>760?company?.name:company?.shortName)||"Chọn công ty")}</span>${icon("down")}</button>
+    <button class="company" data-act="choose">${icon("bank")}<span>${esc(contextTitle())}</span>${icon("down")}</button>
     ${tool("theme",isDark()?"sun":"moon","Đổi sáng, tối")}
     <button class="profile" data-act="profile" aria-label="Tài khoản">${avatar(me.fullName)}<span>${esc(me.fullName)}<small>${roles[role()]||"Chưa phân công"}</small></span>${icon("down")}</button>`;
   for(const item of $("side").querySelectorAll("button,a")){
@@ -171,26 +178,26 @@ function describe(row){
   const id=row.userId||row.id,person=`<div class="row">${avatar(row.fullName||"")}<div><strong>${esc(row.fullName)}</strong><small>${esc(row.email)}</small></div></div>`;
   switch(view){
     case "companies":
-      return [`<strong>${esc(row.name)}</strong><small>MST ${esc(row.taxId)}</small>`,esc(row.proposedEmail),
-        badge(roles[row.role]),connectionBadge(row.status),
-        `<div class="row">${row.role==="Admin"||me.superAdmin?button("edit:"+id,"Sửa","","link")+button("staff:"+id,"Nhân viên","","link"):""}
+      return [`<strong>${esc(row.name)}</strong><small>MST ${esc(row.taxId)}</small>`,esc(row.proposedEmail)+(me.systemAdmin?`<small>Tạo · ${esc(row.createdBy||"Chưa xác định")}<br>Sửa · ${esc(row.updatedBy||"Chưa xác định")}</small>`:""),
+        badge(roles[row.role]),connectionBadge(row.status)+(me.systemAdmin?button("p6:connect:"+id,row.status==="Connected"?"Cấu hình":"Tiếp tục","", "link"):""),
+        `<div class="row">${row.role==="Admin"||me.systemAdmin?button("edit:"+id,"Sửa","","link")+button("staff:"+id,"Nhân viên","","link"):""}
         ${company?.id===id?badge("Đang chọn","ok"):button("choose:"+id,"Chọn","","link")}</div>`];
     case "members":
       return [person,`<div>${badge(roles[row.role])}<br>${button("ws:links:"+id,"Xem theo công ty","","link")}</div>`,date(row.assignedAt),
-        id===me.id||(!me.superAdmin&&row.role==="Admin")?"":button("grant:"+id,"Phân quyền","","link")];
-    case "accounts":
-      return [person, row.superAdmin?"Super Admin":button("ws:links:"+id,"Xem theo công ty","","link"),
-        badge(row.disabled?"Đã khóa":row.temporary?"Tạm khóa":"Hoạt động",row.disabled||row.temporary?"pending":"ok"),
-        button("manage:"+id,"Quản lý","","link")];
+        id===me.id||(!me.systemAdmin&&row.role==="Admin")?"":button("grant:"+id,"Phân quyền","","link")];
+    case "accounts":return governance.user(row,person);
+    case "offers":return governance.offer(row);
     case "invitations":
-      return [esc(row.email),roles[row.role],date(row.expires),row.role==="Admin"&&!me.superAdmin?"":button("cancel:"+id,"Hủy lời mời","","link")];
+      return [esc(row.email),roles[row.role],date(row.expires),row.role==="Admin"&&!me.systemAdmin?"":button("cancel:"+id,"Hủy lời mời","","link")];
     default:
-      return [date(row.at),`<div>${esc(row.actor)}<small>${esc(workspace.sourceNames[row.source])}</small></div>`,`<strong>${esc(actionName(row.action))}</strong><small>${esc(row.action)}</small>`,
+      return [date(row.at),`<div>${esc(row.actor)}<small>${esc(workspace.sourceNames[row.source])}</small></div>`,`<strong>${esc(actionName(row.action))}</strong><small>${esc(row.action)}</small>${governance.changes(row)}`,
         `${esc(row.company||"Hệ thống")}<small title="${esc(row.targetId)}">${esc(row.target||(row.targetId?"ID "+row.targetId.slice(-8):""))}</small>`,
         badge(row.result<400?"Thành công":(row.result<500?"Từ chối ":"Lỗi ")+row.result,row.result<400?"ok":"pending")];
   }
 }
 function actionName(a){
+  if(a.endsWith("/company-reports"))return "Xuất nhiều công ty";
+  if(a.includes("/admin/offers"))return a.startsWith("DELETE")?"Hủy lời mời":"Mời tài khoản";
   if(a.includes("/exports/"))return "Tải báo cáo Excel";
   if(a.includes("/exports"))return "Xuất Excel";
   if(a.endsWith("/retry"))return "Quét lại hộp thư theo chính sách";
@@ -206,35 +213,37 @@ function actionName(a){
   if(a.endsWith(" Accountant"))return a.includes("/members")?"Đặt vai trò Kế toán":a.includes("/accept")?"Nhận quyền Kế toán":"Mời Kế toán";
   if(a.endsWith(" Viewer"))return a.includes("/members")?"Đặt vai trò Chỉ xem":a.includes("/accept")?"Nhận quyền Chỉ xem":"Mời Chỉ xem";
   if(a.endsWith(" Admin"))return a.includes("/members")?"Đặt vai trò Admin":a.includes("/accept")?"Nhận quyền Admin":"Mời Admin";
-  for(const [suffix,text] of Object.entries({disable:"Khóa tài khoản",enable:"Mở khóa",revoke:"Thu hồi phiên",promote:"Cấp quyền hệ thống",demote:"Gỡ quyền hệ thống","/auth/login":"Đăng nhập","/auth/logout":"Đăng xuất","/invitations/accept":"Nhận lời mời","/companies":"Tạo công ty","/scan":"Quét hộp thư","/excel":"Tải Excel","/export":"Xuất Excel","/auth/password":"Đổi mật khẩu","/auth/reset":"Khôi phục mật khẩu","--bootstrap":"Khởi tạo quản trị","--reset-code":"Cấp mã khôi phục"}))if(a.endsWith(suffix))return text;
+  for(const [suffix,text] of Object.entries({" admin":"Cấp quyền Admin"," super":"Cấp quyền Super Admin"," staff":"Chuyển thành nhân viên"," assign":"Cập nhật phân công",disable:"Khóa tài khoản",enable:"Mở khóa",revoke:"Thu hồi phiên",promote:"Cấp quyền hệ thống",demote:"Gỡ quyền hệ thống","/auth/login":"Đăng nhập","/auth/logout":"Đăng xuất","/invitations/accept":"Nhận lời mời","/companies":"Tạo công ty","/scan":"Quét hộp thư","/excel":"Tải Excel","/export":"Xuất Excel","/auth/password":"Đổi mật khẩu","/auth/reset":"Khôi phục mật khẩu","--bootstrap":"Khởi tạo quản trị","--reset-code":"Cấp mã khôi phục"}))if(a.endsWith(suffix))return text;
   if(a.includes("/invitations"))return a.startsWith("DELETE")?"Hủy lời mời":"Tạo lời mời";
   if(a.includes("/members"))return a.startsWith("DELETE")?"Gỡ phân công":"Đổi vai trò";
   return a.startsWith("PATCH")?"Cập nhật hồ sơ":"Truy cập hệ thống";
 }
 const headers={
   companies:["Công ty / MST","Email dự kiến","Vai trò","Kết nối",""],
-  members:["Người dùng","Vai trò","Ngày phân công",""],
+  members:["Nhân viên công ty","Vai trò","Ngày phân công",""],
   invitations:["Email","Vai trò","Hết hạn",""],
-  accounts:["Tài khoản","Phạm vi","Trạng thái",""],
+  accounts:["Người dùng","Vai trò","Phạm vi","Người tạo","Trạng thái",""],
+  offers:["Email / ID","Vai trò","Trạng thái","Hết hạn",""],
   audit:["Thời gian","Người thực hiện","Thao tác","Phạm vi / đối tượng","Kết quả"]
 };
 async function list(){
   const ticket=++requestId;
   controller?.abort();controller=new AbortController();
-  const path=({companies:"/companies",accounts:"/admin/users",log:"/admin/audit-events"})[view]||
+  const path=({companies:"/companies",accounts:"/admin/users",offers:"/admin/offers",log:"/admin/audit-events"})[view]||
     scope()+"/"+(view==="audit"?"audit-events":view);
   const el=$("list");
   el.innerHTML='<p class="empty">Đang tải dữ liệu…</p>';
   try{
-    const result=await api(path+"?"+new URLSearchParams({...workspace.parameters(),q}),null,"GET",controller.signal);
+    const result=await api(path+"?"+new URLSearchParams({...workspace.parameters(),q,tab:view==="accounts"?governance.tab:""}),null,"GET",controller.signal);
     if(ticket!==requestId)return;
     rows=result.items;page=result.page;
+    if(view==="accounts")governance.tabs(result.counts);
     const total=result.total,limit=result.pageSize;
     el.innerHTML=rows.length?table(headers[view]||headers.audit,rows.map(describe))+
       workspace.pager(result):
-      `<div class="empty">${icon(sections[view]?.[1]||"mail")}<h2>${q||$("auditCriteria")?.textContent?"Không có kết quả":({companies:"Chưa có công ty",members:"Chưa có thành viên",invitations:"Không có lời mời đang chờ"})[view]||"Chưa có hoạt động"}</h2>
-       <p>${q?"Thử tên hoặc email khác.":view==="companies"?(me.superAdmin?"Tạo hồ sơ đầu tiên để phân công người dùng.":"Nhận lời mời để tham gia công ty."):""}</p>
-       ${view==="companies"&&!q?button(me.superAdmin?"new":"join",me.superAdmin?"Thêm công ty":"Nhận lời mời","plus"):""}</div>`;
+      `<div class="empty">${icon(sections[view]?.[1]||"mail")}<h2>${q||$("auditCriteria")?.textContent?"Không có kết quả":({companies:"Chưa có công ty",accounts:"Không có người dùng phù hợp",offers:"Không có lời mời đang chờ",members:"Chưa có thành viên",invitations:"Không có lời mời đang chờ"})[view]||"Chưa có hoạt động"}</h2>
+       <p>${q?"Thử tên hoặc email khác.":view==="companies"?(me.systemAdmin?"Tạo hồ sơ đầu tiên để phân công người dùng.":"Nhận lời mời để tham gia công ty."):""}</p>
+       ${view==="companies"&&!q?button(me.systemAdmin?"new":"join",me.systemAdmin?"Thêm công ty":"Nhận lời mời","plus"):""}</div>`;
     workspace.bindPager();
   }catch(err){if(ticket===requestId)workspace.fail(el,err)}
 }
@@ -248,19 +257,29 @@ async function show(section,initial){
   let actions="",hint=company?.name||"",extra="";
   if(view==="companies"){
     hint=manager()?"Quản lý hồ sơ và phân công theo từng doanh nghiệp.":"Các công ty bạn được phân công.";
-    if(manager())actions=button("new","Thêm công ty","plus","primary");
+    if(me.systemAdmin)actions=(company?button("p6:bundle","Xuất nhiều công ty","excel"):"")+button("new","Thêm công ty","plus","primary");
   }
   if(view==="members"||view==="invitations")
     actions=button(view==="members"?"nav:invitations":"nav:members",view==="members"?"Lời mời":"Thành viên")+button("invite","Mời người dùng","plus","primary");
-  if(view==="accounts"||view==="log")hint="Toàn hệ thống · Chỉ Super Admin";
+  if(me.systemAdmin&&["accounts","roles","offers","log"].includes(view))hint="Toàn hệ thống";
+  if(view==="accounts"){
+    governance.tab=initial?.tab||"all";
+    actions=button("nav:offers","Lời mời","mail")+button("p6:new","Thêm người dùng","plus","primary");
+    extra='<div id="userTabs"></div>';
+  }
+  if(view==="offers")actions=button("nav:accounts","Người dùng","users");
+  if(view==="members"&&me.systemAdmin){
+    extra=governance.steps(3);
+    actions=button("nav:accounts","Phân công người đã có tài khoản","users")+actions;
+  }
   if(view==="audit"||view==="log"){
     actions=button("ws:retry","Làm mới","refresh")+button("ws:audit","Bộ lọc","filter","primary");
     extra='<div class="row wrap spread" id="auditCriteria"></div>';
   }
-  if(view==="roles")actions=button("nav:members","Quản lý người dùng","users","primary");
+  if(view==="roles")actions=button(me.systemAdmin?"nav:accounts":"nav:members","Quản lý người dùng","users","primary");
   $("content").innerHTML=`<div class="head"><div><h1>${title}</h1><p>${esc(hint)}</p></div><div class="row wrap">${actions}</div></div>${extra}
     <section class="panel">${["companies","members","accounts"].includes(view)?
-    `<div class="tools">${icon("search")}<input id="q" aria-label="Tìm kiếm" type="search" placeholder="${view==="companies"?"Tìm công ty, MST, email…":"Tìm tên hoặc email…"}"></div>`:""}<div id="list"></div></section>`;
+    `<div class="tools">${icon("search")}<input id="q" aria-label="Tìm kiếm" type="search" placeholder="${view==="companies"?"Tìm công ty, MST, email…":view==="accounts"?"Tìm tên, email hoặc vai trò…":"Tìm tên hoặc email…"}"></div>`:""}<div id="list"></div></section>`;
   if(view==="roles"){
     $("list").innerHTML=workspace.permissions();
     return;
@@ -272,19 +291,20 @@ const newPass=()=>field("password","Mật khẩu mới","","type=password autoco
   "<p>Ít nhất 12 ký tự, gồm chữ hoa, chữ thường, số và ký tự đặc biệt.</p>";
 const emailInput=()=>field("email","Email đăng nhập",me?.email||$("email").value,"type=email autocomplete=username maxlength=254"+(me?" readonly":""));
 function roleInput(selected){
-  return `<label>Vai trò trong công ty<select name="role">${["Accountant","Viewer",...(me.superAdmin?["Admin"]:[])].map(k=>
+  return `<label>Vai trò trong công ty<select name="role">${["Accountant","Viewer"].map(k=>
     `<option value="${k}" ${selected===k?"selected":""}>${roles[k]}</option>`).join("")}</select></label>`;
 }
 function companyForm(row){
   dialog(row?"Chỉnh sửa hồ sơ":"Thêm công ty",
-    field("name","Tên pháp lý",row?.name,"maxlength=160")+
+    (row?"":governance.steps(1))+field("name","Tên pháp lý",row?.name,"maxlength=160")+
     field("shortName","Tên hiển thị",row?.shortName,"maxlength=60")+
     field("taxId","Mã số thuế",row?.taxId,'pattern="[0-9]{10}(-[0-9]{3})?" placeholder="10 chữ số hoặc MST chi nhánh" '+(row?"readonly":""))+
     field("proposedEmail","Email dự kiến nhận hóa đơn",row?.proposedEmail,"type=email maxlength=254")+
     '<p class="info">Hồ sơ chờ xác nhận. Thông tin này chưa kết nối hộp thư.</p>',
     row?"Lưu thay đổi":"Tạo công ty",async data=>{
+      if(row)data.adminVersion=row.adminVersion;
       const result=await api("/companies"+(row?"/"+row.id:""),data,row?"PATCH":"POST");
-      await choose(result.id);notify("Đã lưu hồ sơ công ty.");
+      await choose(result.id,"companies");if(!row&&company?.id===result.id)configure({...company,companyId:company.id,current:null},true);else notify("Đã lưu hồ sơ công ty.");
     });
 }
 function join(){
@@ -304,6 +324,7 @@ function ask(title,message,submit,save){
 async function action(value){
   const [act,id]=value.split(":"), row=rows.find(x=>(x.userId||x.id)===id);
   switch(act){
+    case "p6":return governance.action(value);
     case "ws":return workspace.action(value);
     case "intake":return intakeAction(value);
     case "book":return books.action(value);
@@ -312,6 +333,7 @@ async function action(value){
       if(innerWidth>1020)document.body.classList.toggle("collapsed");
       menuOpen(innerWidth<=1020&&!document.body.classList.contains("opened"));return;
     case "theme":document.documentElement.classList.toggle("dark");localStorage.setItem("mtl.theme",isDark()?"dark":"light");navigation();return;
+    case "reloadScope":return loadMe();
     case "close":return closeBox();
     case "logout":await api("/auth/logout",{});location.replace("/");return;
     case "join":return join();
@@ -330,37 +352,22 @@ async function action(value){
         `<span>${esc(co.name)}<small>${roles[co.role]} · ${esc(co.taxId)}</small></span>`,"bank","choice"+(co.id===company?.id?" selected":""))).join("")||"<p>Chưa có công ty.</p>");
     case "staff":return choose(id,"members");
     case "new":case "edit":return companyForm(row);
-    case "invite":return dialog("Mời người dùng",`<p>${esc(company.name)}</p>`+field("email","Email người nhận","","type=email maxlength=254")+roleInput(),
+    case "invite":return dialog("Mời người dùng",`<p>${esc(company.name)}</p>`+field("email","Email người nhận","","type=email maxlength=254")+roleInput()+governance.proof("onboard"),
       "Tạo lời mời",async (data,form)=>{
         const result=await api(scope()+"/invitations",data);
         if(!form.isConnected)return;
-        dialog("Đã tạo lời mời",`<p>Chuyển riêng liên kết một lần cho ${esc(data.email)}. Hết hạn lúc ${date(result.expires)}.</p>
-          <label>Liên kết mời<input id="invitation" readonly value="${esc(location.origin)}/#invite=${esc(result.token)}"></label>
-          ${button("copy","Sao chép liên kết","","primary")}<p>Hệ thống chưa gửi email. Đóng cửa sổ này sẽ ẩn liên kết.</p>`);
+        governance.receipt(result);
         if(view==="invitations")await list();
       });
-    case "copy":
-      $("invitation").select();
-      if(navigator.clipboard)await navigator.clipboard.writeText($("invitation").value);
-      else if(!document.execCommand("copy"))return;
-      document.querySelector('[data-act="copy"]').textContent="Đã sao chép";return;
     case "cancel":return ask("Hủy lời mời",`Hủy lời mời của ${row.email} tại ${company.name}?`,"Hủy lời mời",()=>api(scope()+"/invitations/"+id,{},"DELETE"));
-    case "grant":return dialog("Phân quyền",`<strong>${esc(row.fullName)}</strong><p>${esc(row.email)} · ${esc(company.name)}</p>`+roleInput(row.role)+
+    case "grant":return dialog("Phân quyền",`<strong>${esc(row.fullName)}</strong><p>${esc(row.email)} · ${esc(company.name)}</p>`+roleInput(row.role)+governance.proof()+
       button("remove:"+id,"Gỡ khỏi công ty","","danger"),"Lưu phân quyền",async data=>{
         await api(scope()+"/members/"+id,{...data,version:row.version},"PUT");
         closeBox();await list();notify("Đã lưu phân quyền.");
       });
-    case "remove":return ask("Gỡ phân công",`${row.fullName} (${row.email}) sẽ mất quyền tại ${company.name} từ yêu cầu tiếp theo. Quyền tại công ty khác được giữ nguyên.`,"Gỡ phân công",
-      ()=>api(scope()+"/members/"+id+"?version="+row.version,{},"DELETE"));
-    case "manage":{
-      const commands={disable:"Khóa tài khoản",enable:"Mở khóa tài khoản",promote:"Cấp quyền Super Admin",demote:"Gỡ quyền Super Admin",revoke:"Thu hồi mọi phiên"};
-      const operation=value.split(":")[2];
-      if(operation)return ask(commands[operation],`${commands[operation]} của ${row.email} trên toàn hệ thống? Các phiên hiện tại sẽ kết thúc.`,"Xác nhận",
-        ()=>api("/admin/users/"+id,{operation}));
-      return dialog(row.fullName,`<p>${esc(row.email)}</p>`+
-        [row.disabled?"enable":"disable","revoke",...(row.disabled?[]:[row.superAdmin?"demote":"promote"])]
-          .map(k=>button("manage:"+id+":"+k,commands[k])).join(""));
-    }
+    case "remove":return dialog("Gỡ phân công",`<p>${esc(row.email)} · ${esc(company.name)}</p>`+governance.proof("leave"),"Gỡ phân công",async()=>{
+      await api(scope()+"/members/"+id+"?version="+row.version,{},"DELETE");closeBox();await list();
+    });
   }
 }
 document.addEventListener("click",e=>{
@@ -375,7 +382,7 @@ document.addEventListener("keydown",e=>{
 matchMedia("(max-width:1020px)").addEventListener("change",()=>menuOpen(false));
 matchMedia("(max-width:760px)").addEventListener("change",()=>{
   const text=$("top").querySelector(".company span");
-  if(text&&company)text.textContent=innerWidth>760?company.name:company.shortName;
+  if(text&&me)text.textContent=contextTitle();
 });
 $("signin").onsubmit=async e=>{
   e.preventDefault();

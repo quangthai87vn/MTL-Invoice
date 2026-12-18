@@ -12,7 +12,8 @@ function loginScreen(){
 }
 async function request(url,body,blob=false){
   const token=body===undefined ? "" : (await request("v2/auth/csrf")).token;
-  const reply=await fetch("/api/"+url,body===undefined?{}:{method:"POST",headers:{"Content-Type":"application/json","X-CSRF":token},body:JSON.stringify(body)});
+  const reply=await fetch("/api/"+url,body===undefined?{}:{method:"POST",headers:{"Content-Type":"application/json","X-CSRF":token,...(url==="accounts"?{"X-Confirm-Code":$("addForm").elements.proof.value,"X-Reason":"mailbox"}:{})},body:JSON.stringify(body)});
+  if(reply.status===403&&url==="accounts")throw new Error("Kiểm tra quyền và mã xác thực.");
   if(reply.status===401||reply.status===403){loginScreen();throw new Error(url==="login"?"Mật khẩu không đúng.":"");}
   if(reply.status===429)throw new Error("Hãy đợi một phút rồi đăng nhập lại.");
   if(!reply.ok){const msg=await reply.json().catch(()=>null);throw new Error(typeof msg==="string"?msg:"Không hoàn tất yêu cầu. Kiểm tra lại dữ liệu.");}
@@ -165,5 +166,5 @@ $("addForm").onsubmit=async e=>{
   await request("accounts",{address:f.address.value.trim(),host:f.host.value.trim(),port:993,user:f.user.value.trim()||f.address.value.trim(),password:f.secret.value,enabled:true});
   clearEdit();await refresh(true);notice("Đã lưu hộp thư. Kiểm tra trạng thái sau khi quét.");
 };
-request("v2/me").then(me=>me.superAdmin?refresh(true):loginScreen());
+request("v2/me").then(me=>me.systemAdmin?refresh(true):loginScreen());
 setInterval(()=>{if(signed)refresh();},4000);

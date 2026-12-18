@@ -81,7 +81,7 @@ internal static partial class BookApi
             choices,
             handler = CanEdit(co) ? await db.Users.Where(u => u.Id == item.HandlerId)
                 .Select(u => new { u.Id, u.FullName }).SingleOrDefaultAsync(ct) : null,
-            canRetry = co.Role == Roles.Super && await RetryBox(db, item, ct) != null,
+            canRetry = c.Actor().IsSystemAdmin && await RetryBox(db, item, ct) != null,
             item.Reason,
             item.State,
             item.Due,
@@ -96,7 +96,7 @@ internal static partial class BookApi
 
     static IQueryable<Person> Handlers(InvoiceDb db, Guid companyId) =>
         db.Members.Where(m => m.CompanyId == companyId && m.RevokedAt == null && !m.User.Disabled &&
-            !m.User.SuperAdmin && (m.Role == Roles.Admin || m.Role == Roles.Accountant)).Select(m => m.User);
+            m.User.SystemRole == Roles.None && (m.Role == Roles.Admin || m.Role == Roles.Accountant)).Select(m => m.User);
 
     static async Task<Mailbox?> RetryBox(InvoiceDb db, ReviewTask item, CancellationToken ct)
     {
@@ -114,7 +114,7 @@ internal static partial class BookApi
     static async Task<IResult> RetryMail(Guid companyId, Guid id, int version, HttpContext c, InvoiceDb db,
         Ledger ledger, CancellationToken ct)
     {
-        if (!c.Actor().SuperAdmin) return Deny();
+        if (!c.Actor().IsSystemAdmin) return Deny();
         c.Scope(companyId); c.Target(id);
         await ledger.LockAsync(companyId, ct);
         var item = await Queue(db, companyId).SingleOrDefaultAsync(t => t.Id == id, ct);
@@ -122,7 +122,7 @@ internal static partial class BookApi
         if (item.Version != version) return Conflict();
         var box = await RetryBox(db, item, ct);
         if (box == null) return Results.Conflict("Thư chưa đủ điều kiện thử lại hoặc hộp thư đang quét.");
-        var run = MailboxApi.Queue(db, box, c.Actor().Id);
+        var run = MailboxApi.Queue(db, box, c);
         return Results.Ok(new { run.Id });
     }
 

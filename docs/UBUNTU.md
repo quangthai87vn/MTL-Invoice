@@ -1,5 +1,7 @@
 # MTL Invoice P5 trên Ubuntu có Docker
 
+> Với bản P6 xem [Cài đặt và cập nhật](P6-DEPLOYMENT.md) và [Chuyển quyền quản trị](P6-MIGRATION.md).
+
 Tài liệu dành cho người quản trị máy chủ Ubuntu x86-64. Bản P5 đã được thử trên Docker Desktop với dữ liệu giả. Các lệnh dưới đây dành cho máy thử riêng trước khi quyết định vận hành thực tế. Việc đưa mã lên GitHub không chạy các lệnh này trên máy chủ.
 
 | Hiện trạng | Bắt đầu ở đâu |

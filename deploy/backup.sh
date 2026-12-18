@@ -14,6 +14,7 @@ trap 'docker compose start web >&2' EXIT
 trap 'exit 1' INT TERM
 schema=$(docker compose exec -T db psql -U postgres -d invoice -Atc 'SELECT "MigrationId" FROM "__EFMigrationsHistory" ORDER BY "MigrationId" DESC LIMIT 1')
 case "$schema" in
+    *_SystemGovernance) echo mtl-invoice-p6 ;;
     *_InvoiceBooks) echo mtl-invoice-p3 ;;
     *_CompanyIntake) echo mtl-invoice-p2 ;;
     *_InitialAccess) echo mtl-invoice-p1 ;;

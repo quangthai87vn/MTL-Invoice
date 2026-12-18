@@ -22,7 +22,7 @@ internal static partial class BookApi
             .Where(m => m.CompanyId == companyId && m.UserId == actor.Id && m.RevokedAt == null &&
                 (m.Role == Roles.Admin || m.Role == Roles.Accountant))
             .Select(m => (int?)m.Version).SingleOrDefaultAsync(ct);
-        var grant = actor.SuperAdmin ? -1 : await GrantVersion();
+        var grant = actor.IsSystemAdmin ? -1 : await GrantVersion();
         if (grant == null) return Deny();
         var f = input.Scope switch
         {
@@ -99,7 +99,7 @@ internal static partial class BookApi
                 db.ChangeTracker.Clear();
                 var current = await Security.Current(db, Guid.Parse(c.User.FindFirst("sid")!.Value));
                 if (current == null || current.Id != actor.Id) return Results.Unauthorized();
-                if (current.SuperAdmin != actor.SuperAdmin || (!current.SuperAdmin && await GrantVersion() != grant))
+                if (current.SystemRole != actor.SystemRole || (!current.IsSystemAdmin && await GrantVersion() != grant))
                     return Deny();
                 db.Exports.Add(job);
                 db.Events.Add(Security.Log(c, 200));
@@ -134,6 +134,49 @@ internal static partial class BookApi
             return stream.ToArray();
         }
         finally { File.Delete(temp); }
+    }
+
+    // Bundle only reports already validated by Export for this user. The v2 transaction
+    // serializes the final read with revocation. Do not mix tax IDs or currencies.
+    static async Task<IResult> Bundle(Guid[] ids, HttpContext c, InvoiceDb db, CancellationToken ct)
+    {
+        if (!c.Actor().IsSystemAdmin) return Deny();
+        if (ids.Length is < 1 or > 30) return Results.BadRequest();
+        var jobs = await db.Exports.AsNoTracking().Where(e => ids.Contains(e.Id) &&
+            e.ActorId == c.Actor().Id && e.Scope == "company" && e.Expires > DateTimeOffset.UtcNow).ToArrayAsync(ct);
+        if (jobs.Select(j => j.CompanyId).Distinct().Count() != ids.Length) return Results.NotFound();
+        using var buffer = new MemoryStream();
+        using (var zip = new ZipArchive(buffer, ZipArchiveMode.Create, true))
+        {
+            foreach (var job in jobs)
+            {
+                try
+                {
+                    var path = ExportFiles.PathOf(job.Id);
+                    if (new FileInfo(path).Length + buffer.Length > 64L*1024*1024) return Results.BadRequest();
+                    var data = await File.ReadAllBytesAsync(path, ct);
+                    if (Mail.Hash(data) != job.Digest) return Conflict();
+                    if (job.Filename.EndsWith(".zip"))
+                    {
+                        using var source = new ZipArchive(new MemoryStream(data), ZipArchiveMode.Read);
+                        foreach (var entry in source.Entries)
+                        {
+                            using var input = entry.Open();
+                            using var target = zip.CreateEntry(entry.Name, CompressionLevel.NoCompression).Open();
+                            await input.CopyToAsync(target, ct);
+                        }
+                    }
+                    else
+                    {
+                        using var target = zip.CreateEntry(job.Filename, CompressionLevel.NoCompression).Open();
+                        await target.WriteAsync(data, ct);
+                    }
+                }
+                catch (IOException) { return Results.StatusCode(410); }
+            }
+        }
+        c.Items["operation"] = $"{ids.Length} companies";
+        return Results.File(buffer.ToArray(), "application/zip", "MTL-Invoice.zip");
     }
 
     static async Task<IResult> Download(Guid companyId, Guid id, HttpContext c, InvoiceDb db, CancellationToken ct)
