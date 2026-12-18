@@ -1,0 +1,132 @@
+<Window x:Class="Collector.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ Title="MTL Invoice Collector  ·  Hóa đơn bán ra" Width="1260" Height="848" MinWidth="860" MinHeight="550"
+ WindowStartupLocation="CenterScreen" FontFamily="Segoe UI" FontSize="14" Language="vi-VN" Foreground="{StaticResource Ink}"
+ Background="#F3F6FA" UseLayoutRounding="True" TextOptions.TextFormattingMode="Display" Closing="OnClosing">
+<Grid>
+<Grid.ColumnDefinitions><ColumnDefinition Width="193"/><ColumnDefinition/></Grid.ColumnDefinitions>
+<DockPanel Background="#142235">
+  <StackPanel DockPanel.Dock="Top" Margin="16,26,12,24" Orientation="Horizontal">
+    <Border Background="#D21D3C" CornerRadius="9" Height="42" Width="42"><TextBlock Text="MTL" FontWeight="Black" FontStyle="Italic" Foreground="White" HorizontalAlignment="Center" FontSize="16"/></Border>
+    <StackPanel Margin="10,0,0,0"><TextBlock Foreground="White" FontWeight="Bold" FontSize="17" Text="MTL Invoice"/><TextBlock Foreground="#AABCD2" FontSize="12" Text="COLLECTOR"/></StackPanel>
+  </StackPanel>
+  <TextBlock DockPanel.Dock="Top" Text="HÓA ĐƠN BÁN RA" FontSize="11" Foreground="#93AAC8" FontWeight="Bold" Margin="20,12,0,10"/>
+  <StackPanel DockPanel.Dock="Bottom" Margin="20,20,12,22">
+    <TextBlock Text="MISA meInvoice" Foreground="#EBF3FF" FontWeight="SemiBold"/>
+    <TextBlock Text="Phiên riêng  ·  v1.0" Foreground="#ABC0DA" Margin="0,4,0,0" FontSize="12"/>
+  </StackPanel>
+  <ListBox Name="Nav" Background="Transparent" BorderThickness="0" SelectionChanged="Navigate" Margin="9,0" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+    <ListBox.ItemContainerStyle><Style TargetType="ListBoxItem">
+      <Setter Property="Foreground" Value="#DEEAFA"/><Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem">
+      <Border x:Name="tab" Height="46" CornerRadius="6" Background="Transparent" Margin="0,2" Padding="12,0">
+      <StackPanel Orientation="Horizontal"><TextBlock FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="17" Text="{TemplateBinding Tag}" Margin="0,0,13,0"/><ContentPresenter VerticalAlignment="Center"/></StackPanel></Border>
+      <ControlTemplate.Triggers>
+      <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="tab" Property="Background" Value="#23364C"/></Trigger>
+      <Trigger Property="IsSelected" Value="True"><Setter TargetName="tab" Property="Background" Value="#304560"/><Setter Property="Foreground" Value="White"/><Setter Property="FontWeight" Value="SemiBold"/><Setter TargetName="tab" Property="BorderBrush" Value="#FC4057"/><Setter TargetName="tab" Property="BorderThickness" Value="3,0,0,0"/></Trigger>
+      </ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter>
+    </Style></ListBox.ItemContainerStyle>
+    <ListBoxItem Tag="&#xE896;">Thu thập</ListBoxItem><ListBoxItem Tag="&#xE81C;">Lịch sử</ListBoxItem>
+    <ListBoxItem Tag="&#xE7BA;">Cần kiểm tra</ListBoxItem><ListBoxItem Tag="&#xE8B7;">Gói nhập</ListBoxItem><ListBoxItem Tag="&#xE713;">Cấu hình</ListBoxItem>
+  </ListBox>
+</DockPanel>
+<ScrollViewer Name="Scroll" Grid.Column="1" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
+<Border Padding="23,18" Width="{Binding ViewportWidth, ElementName=Scroll}" MinWidth="968" MaxWidth="1540"><Grid MinHeight="692">
+<Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+<DockPanel Margin="0,0,0,18">
+ <Button DockPanel.Dock="Right" Content="Mở thư mục" Click="OpenFolder" IsEnabled="{Binding Idle}" Margin="10,5,0,5"/>
+ <StackPanel><TextBlock FontSize="26" FontWeight="Bold" Name="TitleText"/><TextBlock Text="{Binding Subtitle}" Foreground="{StaticResource Muted}" TextTrimming="CharacterEllipsis" Margin="0,3,0,0"/></StackPanel>
+</DockPanel>
+<Border Grid.Row="1" Name="Settings" Style="{StaticResource Card}" IsEnabled="{Binding Idle}">
+<StackPanel>
+ <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="1.6*"/><ColumnDefinition Width="1.2*"/><ColumnDefinition Width="1.15*"/><ColumnDefinition Width="1.15*"/><ColumnDefinition/></Grid.ColumnDefinitions>
+ <StackPanel Margin="0,0,12,0"><TextBlock Style="{StaticResource Caption}" Text="Hồ sơ doanh nghiệp"/><ComboBox Name="Companies" IsEditable="True" IsTextSearchEnabled="False" DisplayMemberPath="Company" SelectionChanged="ProfileSelected" ToolTip="Nhập tên hoặc chọn hồ sơ đã lưu"/></StackPanel>
+ <StackPanel Grid.Column="1" Margin="0,0,12,0"><TextBlock Style="{StaticResource Caption}" Text="Mã số thuế"/><TextBox Name="Tax" MaxLength="14"/></StackPanel>
+ <StackPanel Grid.Column="2" Margin="0,0,12,0"><TextBlock Style="{StaticResource Caption}" Text="Từ ngày lập"/><DatePicker Name="From"/></StackPanel>
+ <StackPanel Grid.Column="3" Margin="0,0,12,0"><TextBlock Style="{StaticResource Caption}" Text="Đến hết ngày"/><DatePicker Name="To"/></StackPanel>
+ <StackPanel Grid.Column="4"><TextBlock Style="{StaticResource Caption}" Text="Ký hiệu"/><ComboBox Name="Series" IsEditable="True" Text="Tất cả"/></StackPanel>
+ </Grid>
+ <DockPanel Margin="0,13,0,0"><Button Content="Lưu hồ sơ" Click="SaveProfile" DockPanel.Dock="Right" Margin="8,0,0,0"/>
+ <Button Content="Chọn kho…" DockPanel.Dock="Right" Click="Folder" Margin="8,0,0,0"/>
+ <Border Background="#F4F7FB" CornerRadius="6" Padding="10,0"><TextBlock Text="{Binding PathLabel}" TextTrimming="CharacterEllipsis" ToolTip="{Binding PathLabel}" Foreground="{StaticResource Muted}"/></Border></DockPanel>
+ <WrapPanel Name="OptionsBar" Margin="0,16,0,0">
+   <CheckBox Name="ListOnly" Content="Chỉ kiểm tra danh sách" Margin="0,0,24,0"/>
+   <CheckBox Name="Force" Content="Kiểm tra lại phiên bản cả kỳ" Margin="0,0,24,0" ToolTip="Tải và so SHA-256 cả các XML đang có"/>
+   <CheckBox Name="OnlyNew" Content="Chỉ XML mới của lần này"/>
+ </WrapPanel>
+ <WrapPanel Name="Actions" Margin="0,16,0,0">
+ <Button Content="Mở MISA và đăng nhập" Click="Login" Foreground="#174C90"/>
+ <Button Content="Kiểm tra MST" Click="VerifyCompany"/>
+ <Button Content="Bắt đầu thu thập" Style="{StaticResource Primary}" Click="Start"/>
+ <Button Content="Nhập XML / ZIP" Click="ImportFiles"/>
+ </WrapPanel>
+</StackPanel></Border>
+<StackPanel Grid.Row="2" Name="ProgressArea">
+<Border Background="#E6EFFB" CornerRadius="7" Margin="0,12,0,0" Padding="13,10">
+ <StackPanel><DockPanel>
+ <WrapPanel DockPanel.Dock="Right" VerticalAlignment="Center">
+ <Button Content="Tạm dừng" Name="Pause" Click="Interrupt" IsEnabled="{Binding Busy}" Padding="9,6"/>
+ <Button Content="Tiếp tục" Click="Resume" IsEnabled="{Binding Idle}" Padding="9,6"/>
+ <Button Content="Hủy" Click="Interrupt" IsEnabled="{Binding Busy}" Padding="9,6" Margin="0"/>
+ </WrapPanel><TextBlock Foreground="#174C82" Text="{Binding Message}" TextWrapping="Wrap" Margin="0,0,10,0"/>
+ </DockPanel><ProgressBar IsIndeterminate="{Binding Busy}" Height="3" Margin="0,6,0,0" Visibility="{Binding BusyVisibility}"/></StackPanel>
+</Border>
+<UniformGrid Columns="4" Name="Stats" Margin="0,14,0,14">
+ <Border Style="{StaticResource Card}" Margin="0,0,8,0" Padding="15,10"><StackPanel><TextBlock Style="{StaticResource Caption}" Text="Danh sách kỳ vọng"/><TextBlock Text="{Binding Expected}" Style="{StaticResource Stat}"/></StackPanel></Border>
+ <Border Style="{StaticResource Card}" Margin="4,0,8,0" Padding="15,10"><StackPanel><TextBlock Style="{StaticResource Caption}" Text="Đã tải  /  Đã có"/><TextBlock Text="{Binding Got}" Foreground="#087464" Style="{StaticResource Stat}"/></StackPanel></Border>
+ <Border Style="{StaticResource Card}" Margin="4,0,8,0" Padding="15,10"><StackPanel><TextBlock Style="{StaticResource Caption}" Text="Còn thiếu  /  Cần kiểm tra"/><TextBlock Text="{Binding Holds}" Foreground="#B84326" Style="{StaticResource Stat}"/></StackPanel></Border>
+ <Border Style="{StaticResource Card}" Margin="4,0,0,0" Padding="15,10"><StackPanel><TextBlock Style="{StaticResource Caption}" Text="Lần nhận trùng"/><TextBlock Text="{Binding Dup}" Style="{StaticResource Stat}"/></StackPanel></Border>
+</UniformGrid>
+</StackPanel>
+<StackPanel Grid.Row="3" Name="Tools" IsEnabled="{Binding Idle}" Margin="0,0,0,10">
+<DockPanel>
+ <WrapPanel DockPanel.Dock="Right">
+ <Button Content="Thử lại phần thiếu" Click="Resume"/><Button Content="Tạo lại gói" Click="Repack"/>
+ <Button Content="Kiểm tra gói…" Click="VerifyPackage" Margin="0"/>
+ </WrapPanel>
+ <ComboBox Name="FilterBox" HorizontalAlignment="Left" Width="176" SelectionChanged="FilterRows"/>
+</DockPanel>
+<TextBlock Text="{Binding Current}" FontSize="13" Margin="0,9,0,0" Foreground="{StaticResource Muted}" TextWrapping="Wrap"/>
+</StackPanel>
+<Border Grid.Row="4" Style="{StaticResource Card}" MinHeight="160" MaxHeight="630" Padding="1" IsEnabled="{Binding Idle}">
+<Grid>
+  <DataGrid Name="Results" ItemsSource="{Binding VisibleRows}" FrozenColumnCount="1" SelectionChanged="ShowReason">
+    <DataGrid.Columns>
+     <DataGridTextColumn Header="Số hóa đơn" Binding="{Binding Number}" Width="115"/>
+     <DataGridTextColumn Header="Ký hiệu" Binding="{Binding Symbol}" Width="96"/>
+     <DataGridTextColumn Header="Ngày lập" Binding="{Binding Date}" Width="106"/>
+     <DataGridTextColumn Header="Trạng thái" Binding="{Binding Status}" Width="124"/>
+     <DataGridTextColumn Header="Tiền" Binding="{Binding Currency}" Width="63"/>
+     <DataGridTextColumn Header="Thanh toán" Binding="{Binding Total}" Width="121"/>
+     <DataGridTextColumn Header="Ghi chú" Binding="{Binding Reason}" Width="*" MinWidth="170"/>
+     <DataGridTextColumn Header="SHA-256" Binding="{Binding Short}" Width="118"/>
+    </DataGrid.Columns>
+  </DataGrid>
+  <StackPanel Name="Empty" VerticalAlignment="Center" HorizontalAlignment="Center" Margin="0,32,0,0"><TextBlock Text="&#xE8B7;" HorizontalAlignment="Center" FontSize="28" Foreground="#788FA9" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"/>
+    <TextBlock Name="EmptyText" Margin="0,10,0,0" Foreground="{StaticResource Muted}"/></StackPanel>
+  <DockPanel Name="Past" Margin="14"><Button DockPanel.Dock="Bottom" Content="Mở lần đã chọn" HorizontalAlignment="Right" Margin="0,12,0,0" Click="PickRun"/>
+  <DataGrid Name="Runs" MouseDoubleClick="PickRun"><DataGrid.Columns>
+    <DataGridTextColumn Header="Thời điểm" Binding="{Binding Time}" Width="160"/>
+    <DataGridTextColumn Header="MST và kỳ lập" Binding="{Binding Scope}" Width="*"/>
+    <DataGridTextColumn Header="Trạng thái" Binding="{Binding State}" Width="170"/>
+    <DataGridTextColumn Header="Số khóa" Binding="{Binding N}" Width="95"/>
+  </DataGrid.Columns></DataGrid></DockPanel>
+  <DockPanel Name="PackagesView" Margin="14">
+   <TextBlock DockPanel.Dock="Top" Text="Chờ kiểm thử với bộ nhập bán ra P8. Không nhập gói này vào kho mua vào." TextWrapping="Wrap" Margin="5,0,0,14" Foreground="#9B461A"/>
+   <Button DockPanel.Dock="Bottom" Click="OpenPackage" HorizontalAlignment="Right" Margin="0,12,0,0" Content="Mở gói đã chọn"/>
+   <DataGrid Name="Exports" MouseDoubleClick="OpenPackage"><DataGrid.Columns>
+    <DataGridTextColumn Header="Thời điểm" Binding="{Binding Time}" Width="165"/>
+    <DataGridTextColumn Header="MST" Binding="{Binding Tax}" Width="145"/>
+    <DataGridTextColumn Header="Trạng thái" Binding="{Binding State}" Width="*"/>
+    <DataGridTextColumn Header="XML" Binding="{Binding N}" Width="70"/>
+    <DataGridTextColumn Header="Nhập" Binding="{Binding Import}" Width="130"/>
+   </DataGrid.Columns></DataGrid>
+  </DockPanel>
+  <StackPanel Name="Help" Margin="22">
+   <TextBlock Text="Kho riêng trên máy tính" FontSize="19" FontWeight="SemiBold"/>
+   <TextBlock Margin="0,12,0,0" TextWrapping="Wrap" Text="Nhập tên và MST như trên MISA. Chọn thư mục riêng trên ổ đĩa của máy. Mỗi kho có chỉ mục riêng. Đổi kho không di chuyển tệp. Hồ sơ chỉ gồm doanh nghiệp, MST, kỳ và ký hiệu."/>
+   <TextBlock Margin="0,15,0,0" TextWrapping="Wrap" Text="Tự đăng nhập trong cửa sổ trình duyệt do ứng dụng mở. Không gửi mật khẩu, OTP hoặc cookie. Giữ màn hình Hóa đơn có tên, MST hoạt động và tổng số dòng. Thử một kỳ nhỏ với Chỉ kiểm tra danh sách trước."/>
+   <TextBlock Margin="0,15,0,0" TextWrapping="Wrap" Text="Phiên trình duyệt đóng khi thoát. Collector không xác thực chữ ký số. Hãy giữ cả tệp XML gốc và đối chiếu trước khi nhập."/>
+   <Button Content="Đóng phiên MISA" Click="CloseBrowser" HorizontalAlignment="Left" Margin="0,16,0,0"/>
+  </StackPanel>
+</Grid></Border>
+</Grid></Border></ScrollViewer></Grid></Window>

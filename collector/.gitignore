@@ -1,0 +1,8 @@
+dist/
+*.db*
+**/Kho/
+**/MISA/
+*.jsonl
+*.zip
+manifest.json
+*.sha256

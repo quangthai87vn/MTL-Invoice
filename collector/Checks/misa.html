@@ -1,0 +1,43 @@
+<!doctype html><html lang="vi"><meta charset="utf-8"><title>Mô phỏng cục bộ • không phải MISA</title>
+<style>table{border-collapse:collapse} td{padding:2px 12px}header{font-weight:bold}</style>
+<header aria-label="Doanh nghiệp hiện tại">Công ty mô phỏng · MST 0000000001-001</header>
+<nav><button onclick="switchTo(0)">Hóa đơn</button><button onclick="switchTo(1)">HĐ từ máy tính tiền</button></nav>
+<label>Từ ngày <input aria-label="Từ ngày"></label><label>Đến ngày <input aria-label="Đến ngày"></label>
+<select aria-label="Ký hiệu"><option>Tất cả</option></select><button onclick="switchTo(section)">Áp dụng</button>
+<span role="status" id="count"></span><span id="chosen"></span>
+<button title="Thao tác khác" onclick="dl.hidden=false">⋮</button><button hidden id="dl" onclick="getzip()">Tải hóa đơn</button>
+<span role="status" id="pending"></span><button aria-label="Thông báo" onclick="bell.hidden=false">Chuông</button>
+<div id="bell" hidden><div role="listitem">Mã yêu cầu: OLD-1 <button onclick="bad++">Tải xuống</button></div><div id="notice" role="listitem"></div></div>
+<table><thead><tr><th></th><th>Thời gian phát hành</th><th>Ký hiệu</th><th>Ngày HĐ</th><th>Số hóa đơn</th><th>Trạng thái</th></tr></thead><tbody></tbody></table>
+<button id="next" aria-label="Trang sau" onclick="if(!repeat){page++;draw()}">›</button>
+<script>
+var section=0,page=0,fail=true,bad=0,requests=[],repeat=false,mode="",number=i=>String(i).padStart(8,'0');
+function switchTo(i){section=i;page=0;draw()}
+function draw(){
+ const total=section?32:205, start=page*100, symbol=section?'1C26MBB':'1C26TAA';
+ document.querySelector('tbody').innerHTML=Array.from({length:Math.min(total-start,100)},(_,i)=>'<tr><td><input type=checkbox onchange="selected()"></td><td>12/05/2026</td><td>'+symbol+'</td><td>12/05/2026</td><td>'+number(start+i+1)+'</td><td>Đã phát hành</td></tr>').join('');
+ count.textContent="Tổng số: "+total; next.disabled=start+100>=total;
+ selected();
+}
+function selected(){chosen.textContent='Đã chọn '+document.querySelectorAll('input:checked').length}
+function send(data,name){
+ const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([data],{type:"application/octet-stream"}));
+ a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+}
+async function getzip(){
+ const ids=Array.from(document.querySelectorAll('input:checked'),x=>Number(x.closest('tr').cells[4].textContent));
+ const req={section,ids};requests.push({section,ids}); dl.hidden=true;
+ const job='REQ-'+requests.length;
+ if(mode==='switch'){document.querySelector('header').innerText='Đơn vị B MST 0000000002';return;}
+ if(mode==='expired'){document.body.insertAdjacentHTML('beforeend','<input type=password>');return;}
+ if(mode==='network')return;
+ if(mode==='fake'){send('<html>error</html>','invoice.xml');return;}
+ if(fail&&section)req.ids=ids.filter(i=>i>3);
+ const data=Uint8Array.from(atob(await make(req)),c=>c.charCodeAt(0));
+ if(!section){send('%PDF-test','preview.xml');setTimeout(()=>send(data,'export.zip'),100);return;}
+ pending.innerText='Đang chuẩn bị. Mã yêu cầu: '+job;
+ notice.textContent='Mã yêu cầu: '+job+' ';
+ const btn=document.createElement('button');btn.innerText='Tải xuống';btn.onclick=()=>{send(data,'pack.zip');pending.innerText='';bell.hidden=true;};notice.appendChild(btn);
+}
+draw();
+</script></html>
