@@ -171,10 +171,30 @@ async function pendingLinks(browser){
   await api(offers+"/"+cancel.id+"/link",{},404);
   console.log("PASS pending UUID recovery, MFA, scope, stale link, manual entry, existing account, cancelled invitation");
 }
+async function publicAssets(browser){
+  const context=await browser.newContext();
+  try{
+    for(const [path,count] of [["/",9],["/legacy.html",2]]){
+      const url="http://localhost:8080"+path;
+      const response=await context.request.get(url);
+      assert.equal(response.status(),200);
+      const links=[...(await response.text()).matchAll(/(?:src|href)="(\/[\w-]+\.(?:js|css))\?v=([a-f0-9]{16})"/g)];
+      assert.equal(links.length,count,"missing versioned asset on "+path);
+      for(const [,asset,version] of links){
+        const file=await context.request.get(new URL(asset+"?v="+version,url).href);
+        assert.equal(file.status(),200,asset);
+        const sha=require("node:crypto").createHash("sha256").update(await file.body()).digest("hex");
+        assert.equal(sha.slice(0,16),version,asset);
+      }
+    }
+    console.log("PASS public HTML, CSS and JS readable and versioned by content");
+  }finally{await context.close()}
+}
 async function main(){
   const browser=await chromium.launch({chromiumSandbox:true});
   const errors=[];let menu;
   try{
+    await publicAssets(browser);
     for(const id of ["a","root","staff","viewer"]){
       const p=await browser.newPage({viewport:{width:1440,height:900}});
       p.setDefaultTimeout(7000);

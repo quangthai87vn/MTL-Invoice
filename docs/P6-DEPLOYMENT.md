@@ -86,6 +86,8 @@ Khi mã đã được duyệt và lệnh cuối thành công, chạy `git switch
 
 Xác minh số liệu theo [tài liệu migration](P6-MIGRATION.md) trước khi chuyển quyền cũ. Kiểm tra đăng nhập mới, MFA, quyền nhân viên, tải XML, xuất báo cáo, nhật ký và lịch quét. Chỉ cho một bộ dịch vụ xử lý mỗi hộp thư.
 
+Ngoài kiểm tra `/healthz`, hãy mở trang đăng nhập qua tên miền và xác minh từng tệp JS, CSS trả về 200. Docker tạo tham số `?v=` từ 16 ký tự đầu của SHA-256 từng tệp. Proxy cần giữ chuỗi truy vấn trong khóa bộ nhớ đệm. Tránh lưu đệm HTML và các phản hồi API, đặc biệt khi cấp liên kết mời. Nếu giao diện vẫn là bản cũ, kiểm tra URL của tệp trong HTML và băm nội dung qua proxy.
+
 Khi dùng proxy HTTPS, đặt `MTL_SECURE_COOKIE=true` và `MTL_TRUSTED_PROXY` là đúng IP nguồn Web nhìn thấy. Proxy phải ghi đè `X-Forwarded-Proto`. Mặc định cổng chỉ lắng nghe loopback. Proxy ở máy khác cần đường mạng riêng đã kiểm soát tới Web. Giữ giới hạn nguồn và cổng hiện hành, không công khai PostgreSQL. Kiểm tra qua HTTPS bằng đăng nhập thật trong đợt vận hành. Healthcheck riêng lẻ chưa xác nhận đường đi qua proxy.
 
 ## Chuyển lời mời
