@@ -31,13 +31,16 @@ public sealed partial class Viettel : IPublisher
     internal IPage Page {get;private set;}=null!;
     Store db=null!;
     Run run=null!;
-    volatile bool limited;
+    volatile int blocked;
+    volatile bool collecting;
+    public bool ByPublication {get;private set;}
     volatile Channel<IDownload>? downloads;
     Pending? fulfilled;
     int loading;
     public string Provider=>"VIETTEL";
     public string Company{get;private set;}="";
-    public void Bind(Store store,Run job){db=store;run=job;}
+    public void Bind(Store store,Run job){db=store;run=job;fulfilled=null;collecting=true;}
+    public void Finish()=>collecting=false;
     public void Committed(){if(fulfilled!=null)db.EndBatch(fulfilled.Ticket,"VT_RECEIVED");fulfilled=null;}
     Viettel(Uri uri,bool test){domain=uri;testing=test;}
     public static Task<Viettel> Open(string url)=>Launch(Publisher.Validate(url),null);
@@ -60,7 +63,12 @@ public sealed partial class Viettel : IPublisher
                 r.FulfillAsync(new(){Body=html,ContentType="text/html; charset=utf-8"}):r.AbortAsync());
             v.context.Page+=(_,tab)=>{
                 tab.Download+=(_,d)=>{if(v.Page==tab&&v.Allowed(tab.Url))v.downloads?.Writer.TryWrite(d);};
-                tab.Response+=(_,r)=>{if(r.Status==429 || r.Status==403&&v.Allowed(r.Url))v.limited=true;};
+                tab.Response+=(_,r)=>{
+                    if(tab!=v.Page||r.Status is not (403 or 429)||!v.Allowed(r.Url))return;
+                    // A denied asset during interactive login does not establish denial of an invoice request.
+                    if(r.Status==429||r.Request.ResourceType=="document"||
+                        v.collecting&&r.Request.ResourceType is ("xhr" or "fetch"))v.blocked=r.Status;
+                };
             };
             v.Page=await v.context.NewPageAsync();
             await v.Page.GotoAsync(origin.AbsoluteUri,new(){Timeout=45000,WaitUntil=WaitUntilState.DOMContentLoaded});
@@ -75,7 +83,8 @@ public sealed partial class Viettel : IPublisher
     }
     void VerifyTab()
     {
-        if(limited)throw new Stop("Viettel hạn chế truy cập. Chờ hoặc liên hệ quản trị viên.");
+        if(blocked==429)throw new Stop("Viettel trả HTTP 429. Dừng thu thập, chờ hoặc liên hệ quản trị viên.");
+        if(blocked==403)throw new Stop("Viettel trả HTTP 403. Dừng thu thập và kiểm tra quyền truy cập.");
         if(Page.IsClosed||!Allowed(Page.Url)||context.Pages.Any(p=>p!=Page&&!p.IsClosed&&p.Url.Length!=0&&p.Url!="edge://downloads-hub/"))
             throw new Stop("Giữ một tab tại cổng phát hành S-Invoice đã chọn và đăng nhập lại.");
     }
@@ -103,6 +112,11 @@ public sealed partial class Viettel : IPublisher
         if(s.Provider!=Provider || (!testing && Publisher.Validate(s.Portal)!=domain))throw new Stop("Chọn đúng cổng và mở lại phiên Viettel.");
         var id=await Read<string>("guard");
         if(id=="stop")throw new Stop("Xác thực, quyền, hạn mức hoặc đơn vị chưa rõ. Tự kiểm tra lại trong trình duyệt.");
+        if(id=="openDetail")throw new Stop("Đóng cửa sổ chi tiết đang mở trên Viettel, về Hóa đơn đã phát hành rồi nhấn Tiếp tục.");
+        if(id=="supplier")throw new Stop("Chưa nhận diện được ô Nhà cung cấp. Chọn đúng một đơn vị, đóng danh sách chọn và thử lại.");
+        if(id=="supplierTax")throw new Stop("Không đọc được đủ tên và MST trong giá trị Nhà cung cấp đã chọn.");
+        if(id=="header")throw new Stop("Tên đơn vị ở đầu trang không khớp với Nhà cung cấp. Kiểm tra lại đơn vị đăng nhập.");
+        if(id=="issuedHeading")throw new Stop("Chưa nhận diện được tiêu đề Hóa đơn đã phát hành.");
         if(id=="")throw new Stop("Hiển thị tên doanh nghiệp và MST nhà cung cấp trên S-Invoice để xác minh.");
         if(!id.StartsWith(s.Tax+"|",StringComparison.Ordinal))throw new Stop("MST Viettel khác hồ sơ. Không tiếp tục tải.");
         var company=id[(s.Tax.Length+1)..];
@@ -125,6 +139,7 @@ public sealed partial class Viettel : IPublisher
             await Click("issuedLink");await Stable(s,default);
         }
         if(!await Read<bool>("issued"))throw new Stop("Mở màn hình Hóa đơn đã phát hành của đơn vị.");
+        ByPublication=await Read<bool>("compact");
         return ["viettel"];
     }
     static string Day(DateOnly d)=>d.ToString("dd/MM/yyyy",CultureInfo.InvariantCulture);
@@ -146,6 +161,7 @@ public sealed partial class Viettel : IPublisher
             await elem.SelectOptionAsync(matches[0]);
         }else{
             string val=await elem.GetAttributeAsync("type")=="date"?Date(value).ToString("yyyy-MM-dd"):value;
+            if(await elem.InputValueAsync()==val)return;
             await elem.FillAsync(val);await elem.PressAsync("Tab");
             if(await elem.InputValueAsync()!=val)throw new Stop("Bộ lọc không giữ giá trị đã chọn.");
         }
@@ -156,16 +172,25 @@ public sealed partial class Viettel : IPublisher
     {
         await Guard(s);
         var f=await Filters();
+        if(ByPublication!=f.ContainsKey("basis")||ByPublication&&f["basis"]!="Ngày phát hành")
+            throw new Stop("Kiểm tra các bộ lọc Viettel và chọn Ngày phát hành. Không thể xác nhận phạm vi.");
         if(!await Read<bool>("issued")||Date(f["from"])!=s.From||Date(f["to"])!=s.To||
             f["tax"]!=""&&f["tax"]!=s.Tax||f["number"]!=""||f["low"]!=""||f["high"]!=""||
-            new[]{"form","series","kind"}.Any(k=>f[k]!=""&&f[k]!="Tất cả"))
+            (activeSent==""?new[]{"form","series","kind"}.Any(k=>f[k]!=""&&f[k]!="Tất cả"):
+              f["form"]!=""||f["series"]!=""||f.GetValueOrDefault("report")!=""||f.GetValueOrDefault("sentLabel")!=activeSent))
             throw new Stop("Đơn vị, kỳ hoặc bộ lọc đã thay đổi. Xóa giới hạn số, mẫu, ký hiệu và loại trên danh sách phát hành.");
     }
     public async Task Filter(Scope s,string section,bool switchSection,CancellationToken ct)
     {
         await Guard(s);
+        if(await Read<bool>("compact")){
+            var f=await Filters();
+            if(f["basis"]=="?")throw new Stop("Chưa đọc được bộ lọc Viettel gồm "+f["missing"]+".");
+            if(f["basis"]!="Ngày phát hành")await Set("basis","Ngày phát hành");
+        }
         await Set("from",Day(s.From));await Set("to",Day(s.To));
         var criteria=await Filters();
+        if(criteria.ContainsKey("basis"))await VerifyRange(s);
         foreach(string f in new[]{"form","series","kind"})if(criteria[f]!="" && criteria[f]!="Tất cả")
             await Set(f,"Tất cả");
         await VerifyRange(s);
@@ -174,17 +199,45 @@ public sealed partial class Viettel : IPublisher
         await VerifyRange(s);
     }
     public Task<bool> Next()=>Click("next",optional:true);
-    sealed record Item(string[] vals,bool box,bool @checked,string key);
-    sealed record Table(Item[] list,int total,int limit);
+    sealed record Item(string[] vals,bool box,bool @checked,string key,string[] evidence);
+    static Row Evidence(Row r, string[] a,bool publication,int? index)
+    {
+        if(a.Length!=17 || a.Any(t=>t.Length>320||t.Contains("://")||t.Contains('@')))
+            throw new Stop("Bảng nguồn có dữ liệu không xác định.");
+        if(a[0]!="" && (!int.TryParse(a[0],out int stt)||stt<1||index!=null&&index!=stt))
+            throw new Stop("STT không khớp vị trí trên trang.");
+        string warning="";
+        decimal? Amount(string text){
+            if(text is "" or "—" or "-")return null;
+            if(Regex.IsMatch(text,@"^[+-]?(?:[0-9]+|[0-9]{1,3}(?:\.[0-9]{3})+)(?:,[0-9]+)?$") &&
+                text.Count(char.IsDigit)<=28&&decimal.TryParse(text,NumberStyles.Number,CultureInfo.GetCultureInfo("vi-VN"),out var value))return value;
+            warning="Số tiền Viettel không rõ định dạng.";return null;
+        }
+        var amount=new Money(a[13].ToUpperInvariant(),Amount(a[14]),Amount(a[15]),Amount(a[16]),-1);
+        if(a.Skip(14).Any(s=>s!="")&&(amount.Net==null||amount.Vat==null||amount.Paid==null))warning="Thiếu giá trị tiền trên Viettel.";
+        if(a[13].Length>0&&!Regex.IsMatch(amount.Currency,"^[A-Z]{3}$"))warning="Chưa nhận diện được loại tiền nguồn.";
+        var web=new WebFields(publication,0,index??(int.TryParse(a[0],out int n)?n:null),a[1],a[2],a[3],a[4],a[5],
+            a[6],a[7],a[8],a[9],a[10],a[11],a[12],warning);
+        return r with {Web=web,Listed=a.Skip(13).Any(s=>s!="")?amount:null};
+    }
+    sealed record Table(Item[] list,int total,int limit,int start=0,bool loading=false,int unknown=0);
     sealed record Parsed(Table Table,Dictionary<string,(Row row,Item item)> Map,string Signature);
-    async Task<Parsed> Parse(Scope s,bool modal=false)
+    async Task<Parsed> Parse(Scope s,bool modal=false,CancellationToken ct=default)
     {
         if(!modal)await VerifyRange(s);else await Guard(s);
         var t=(await Read<JsonElement>("grid",modal)).Deserialize<Table>();
-        if(t==null||t.total<0||t.limit<1||t.list.Length>10000)throw new Stop("Không đọc được tiêu đề cột hoặc tổng số hóa đơn Viettel.");
+        for(int i=0;t?.loading==true&&i<12;i++){
+            await Stable(s,ct);
+            if(!modal)await VerifyRange(s);
+            t=(await Read<JsonElement>("grid",modal)).Deserialize<Table>();
+        }
+        if(t==null||t.loading||t.total<0||t.limit<1||t.list.Length>10000)throw new Stop("Không đọc được tiêu đề cột hoặc tổng số hóa đơn Viettel.");
+        if(t.unknown>0)throw new UnknownRows(t.unknown,t.total);
         var rows=new Dictionary<string,(Row,Item)>();
+        int offset=0;
         foreach(var item in t.list)
         {
+            int? index=t.start>0?t.start+offset:null;offset++;
             var v=item.vals;var status=v[4];
             if(Regex.IsMatch(status+" "+v[6],"nháp|chưa phát hành|chờ phát hành|phiếu xuất kho|biên lai",RegexOptions.IgnoreCase))continue;
             if(v[7]!=""&&v[7]!=s.Tax)throw new Stop("Có MST người bán khác trong bảng.");
@@ -192,6 +245,7 @@ public sealed partial class Viettel : IPublisher
             if(Regex.IsMatch(symbol,@"^\d[CK]\d{2}[A-Z0-9]{3}$")&&(form==""||symbol.StartsWith(form))){form=symbol[..1];symbol=symbol[1..];}
             if(v.Any(x=>x.Length>96||x.Contains("://")||x.Contains('@')))throw new Stop("Cột nhận diện không đúng định dạng.");
             var r=new Row(s.Tax,form,symbol,v[2],Date(v[3]),status,"","viettel",v[5],v[6]);
+            r=Evidence(r,item.evidence,!modal&&ByPublication,index);
             if(!r.Valid||r.Date<s.From||r.Date>s.To||!rows.TryAdd(r.Key,(r,item)))throw new Stop("Khóa hoặc kỳ không nhất quán trên S-Invoice.");
         }
         return new(t,rows,Files.Sha(JsonSerializer.SerializeToUtf8Bytes(t.list.Select(i=>i.key))));
@@ -200,12 +254,13 @@ public sealed partial class Viettel : IPublisher
     {
         for(int i=0;i<24;i++){
             await Stable(s,ct);
-            var a=await Parse(s);if(a.Signature==last)continue;
+            var a=await Parse(s,ct:ct);
+            if(a.Signature==last || ByPublication&&page==1&&a.Table.start>1)continue;
             await Task.Delay(testing?20:300,ct);
-            var b=await Parse(s);if(b.Signature!=a.Signature||a.Table.total!=b.Table.total)continue;
+            var b=await Parse(s,ct:ct);if(b.Signature!=a.Signature||a.Table.total!=b.Table.total||b.Table.start!=a.Table.start)continue;
             int limit=Math.Min(Math.Max(1,b.Table.list.Length),b.Table.limit);
             if(!await Read<bool>("selectionAction")||b.Map.Values.Any(x=>!x.item.box))limit=1;
-            return new(source,page,b.Table.total,limit,b.Map.Values.Select(x=>x.row).Where(s.Includes).ToList(),b.Table.list.Length,b.Signature);
+            return new(source,page,b.Table.total,limit,b.Map.Values.Select(x=>x.row with {Web=x.row.Web! with {Page=page}}).Where(s.Includes).ToList(),b.Table.list.Length,b.Signature){Start=b.Table.start};
         }
         throw new Stop("Viettel lặp trang hoặc đang thay đổi danh sách.");
     }

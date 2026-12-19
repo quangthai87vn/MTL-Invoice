@@ -24,15 +24,18 @@ if(!$SkipChecks){
     $viet=Join-Path $release 'Mau-Viettel'
     & "$testbin/Checks.exe" c5 $viet | Tee-Object -FilePath "$release/tests-c5.log"
     if($LASTEXITCODE -ne 0){throw 'Tests C5 failed'}
+    & "$testbin/Checks.exe" sales "$release/Excel" | Tee-Object -FilePath "$release/tests-sales.log"
+    if($LASTEXITCODE -ne 0){throw 'Sales workbook tests failed'}
     [IO.Compression.ZipFile]::CreateFromDirectory($viet,"$release/Mau-Viettel.zip")
     [IO.Compression.ZipFile]::CreateFromDirectory($sample,"$release/Mau-237.zip")
 }
 Invoke-CollectorDotnet restore Desktop --locked-mode -r win-x64 '-p:SelfContained=true'
-Invoke-CollectorDotnet publish Desktop -r win-x64 --self-contained true -c Release --no-restore '-p:DebugType=None' '-p:DebugSymbols=false' -o $publish
+$isolated="bin/portable-"+(Split-Path $release -Leaf)+"/"
+Invoke-CollectorDotnet publish Desktop "-p:BaseOutputPath=$isolated" -r win-x64 --self-contained true -c Release --no-restore '-p:DebugType=None' '-p:DebugSymbols=false' -o $publish
 foreach($file in 'MTL.Invoice.Collector.exe','Microsoft.Playwright.dll','.playwright/node/win32_x64/node.exe','.playwright/package/cli.js','Microsoft.Data.Sqlite.dll','e_sqlite3.dll','coreclr.dll','PresentationFramework.dll'){
     if(!(Test-Path -LiteralPath "$publish/$file" -PathType Leaf)){throw "Missing $file"}
 }
-foreach($item in 'HUONG-DAN.md','C5.md','Cai-Chromium.cmd','Kiem-tra-goi.cmd'){Copy-Item -LiteralPath $item -Destination $publish}
+foreach($item in 'HUONG-DAN.md','C5.md','DOI-CHIEU.md','XUAT-EXCEL.md','Cai-Chromium.cmd','Kiem-tra-goi.cmd'){Copy-Item -LiteralPath $item -Destination $publish}
 $package=Join-Path $release 'MTL.Invoice.Collector-win-x64.zip'
 [IO.Compression.ZipFile]::CreateFromDirectory($publish,$package,[IO.Compression.CompressionLevel]::Optimal,$true)
 $check=Join-Path $env:TEMP ("Collector-portable-"+[Guid]::NewGuid().ToString('N'))
@@ -40,7 +43,18 @@ $check=Join-Path $env:TEMP ("Collector-portable-"+[Guid]::NewGuid().ToString('N'
 $exe=Join-Path $check 'MTL-Collector/MTL.Invoice.Collector.exe'
 $env:MTL_COLLECTOR_SMOKE_BROWSER='1'
 $env:MTL_COLLECTOR_SMOKE_SAMPLE=$viet
+$before=Get-Date
 Invoke-CollectorTest $exe '--smoke'
+if(!$SkipChecks){
+    $screens=Join-Path $release 'Kiem-thu-WPF'
+    $smoke=Get-ChildItem -LiteralPath $env:TEMP -Directory -Filter 'collector-smoke-*' | Where-Object { $_.CreationTime -ge $before -and (Test-Path -LiteralPath (Join-Path $_.FullName 'layout.txt')) } | Sort-Object CreationTime -Descending | Select-Object -First 1
+    if(!$smoke){throw 'Missing smoke result'}
+    New-Item -ItemType Directory -Path $screens | Out-Null
+    foreach($name in 'doi-chieu.png','viettel.png','chi-tiet.png','xuat-excel.png','normal-AuditTab.png','normal-WebTab.png','small-AuditTab.png','small-WebTab.png','layout.txt'){
+        Copy-Item -LiteralPath (Join-Path $smoke.FullName $name) -Destination $screens
+    }
+    Write-Output "PASS WPF board modes, layout matrix, paging, filters, details"
+}
 Write-Output "PASS extracted: $exe (WPF + SQLite + offline Playwright)"
 if(!$SkipChecks){
     Invoke-CollectorTest $exe ('--verify "'+$sample+'"')

@@ -40,6 +40,24 @@ partial class Program
         throw new Exception("FAIL "+label);
     }
     static async Task Main(string[] args){
+        if(args is ["sales",var destination]){SalesChecks(destination);return;}
+        if(args is ["sales-readonly",var storePath,var which]){
+            using var read=Store.ReadOnly(storePath);
+            var a0=read.AuditRun(read.Get(which));
+            var sale=new SalesSource(a0,a0.Items,[]).Inspect(read).Choose();
+            Console.WriteLine($"Only preview: rows={sale.SourceCount} eligible={sale.Count} excluded={sale.Excluded.Length} lines={sale.Lines} currency={sale.Currency} totalsMatch={sale.Net+sale.Vat==sale.Paid}");
+            return;
+        }
+        if(args is ["audit-readonly",var path,var runId]){
+            using var store=Store.ReadOnly(path);
+            var audit=store.AuditRun(store.Get(runId));
+            Console.WriteLine($"{audit.Run.Scope} · {audit.Summary} · {audit.Good} good, {audit.Review} review, {audit.Missing} missing, {audit.Packed} packed, {audit.Received} received, {audit.Repeated} repeats, {audit.Tries} batches, verified={audit.ZipVerified}");
+            Console.WriteLine($"verified={audit.Verified}, related={audit.Related}, MCCQT={audit.Items.Count(i=>i.Facts.XmlCode!="")}, status columns={string.Join("/",Enumerable.Range(0,4).Select(j=>audit.Items.Count(i=>!i.Facts.All[j].Missing)))}");
+            foreach(var item in audit.Items.Where(i=>!i.Packed||i.Position>=50))Console.WriteLine($"{item.Position} {item.Code} {item.Entry.Issue} {item.Result} {item.Zip} {item.Entry.Related}");
+            return;
+        }
+        if(args is ["board",var dest]){CheckBoard(Path.Combine(Path.GetTempPath(),"audit-"+Guid.NewGuid().ToString("N")),dest);return;}
+        if(args is ["issued",var issuedStore]){await Issued(issuedStore);return;}
         if(args is ["c5",var output]){await C5(output);return;}
         if(args is ["inspect"]){await Live.Run();return;}
         if(args.Length==2&&args[0]=="verify"){Console.WriteLine("verified "+Packages.Verify(args[1]));return;}
@@ -59,6 +77,11 @@ partial class Program
         Console.WriteLine("PASS list 237, no download");
         var a=await flow.Collect(S,new(),null,default);
         var aa=db.Check(a);
+        var misaAudit=db.AuditRun(db.Get(a.Id));
+        var misaPlan=new SalesSource(misaAudit,misaAudit.Items,[]).Inspect(db).Choose();
+        Check(misaPlan is {Count:234,SourceCount:237,Lines:234} &&
+            Value(Header(misaPlan.Save(db,Path.Combine(folder,"misa.xlsx"))),"C4")==234,"MISA web Excel");
+        Console.WriteLine("PASS MISA Web to sales workbook, 200 existing plus 34 new of 237");
         Check(aa.Count(x=>x.Ready)==234 && aa.Count(x=>x.Status=="Đã có")==200 && aa.Count(x=>x.Status=="Thiếu")==3,"234/237");
         Check(await browser.Page.EvaluateAsync<bool>("requests.map(r=>r.ids.length).join(',')==='5,32,3,3'&&bad===0"),"wrong batch or old notice");
         Check(Packages.Verify(db.Full(db.Bundles(a.Id).Single().Folder))==234,"partial");

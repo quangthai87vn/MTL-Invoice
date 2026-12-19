@@ -65,12 +65,7 @@ public sealed partial class Store
     }
     public List<Entry> PreviewRows(Run run)
     {
-        var list=Check(run);
-        return list.Select(e=>{
-            if(e.Path=="")return e;
-            var client=Inspect(e);
-            return e with {Buyer=client.Name,BuyerTax=client.BuyerTax};
-        }).ToList();
+        return Check(run);
     }
     public List<Entry> Conflicts(Run run,Entry e)=>Docs(run.Scope.Tax).Where(d=>d.Key==e.Row.Key&&d.Bill!=null)
         .Select(d=>new Entry(d.Bill!.Identity,"Xung đột",string.Join(", ",Origins(run.Scope.Tax,d.Hash)),d.Hash,d.Rel,d.Bill.Amounts,d.Bill.Related){Type=d.Bill.Kind}).ToList();

@@ -1,6 +1,6 @@
 # MTL Invoice Collector • Hướng dẫn Windows
 
-**C5 hỗ trợ MISA meInvoice và Viettel S-Invoice.** Xem [C5.md](C5.md) để thử với tệp giả, nhập XML/ZIP, ánh xạ bảng kê và dùng Viettel. Chọn đúng nhà cung cấp và nguồn trước khi thao tác.
+**C5 hỗ trợ MISA meInvoice và Viettel S-Invoice.** Xem [C5.md](C5.md) để thử với tệp giả, nhập XML/ZIP, ánh xạ bảng kê và dùng Viettel. Mở **Thu thập mới**. Xem [Đối chiếu XML và đọc kết quả](DOI-CHIEU.md). Chọn đúng nhà cung cấp và nguồn trước khi thao tác.
 
 Phần dưới hướng dẫn hóa đơn **bán ra** đã phát hành trên MISA meInvoice. Chương trình giữ nguyên byte XML và làm việc với kho riêng theo tài khoản Windows. Không cần cài .NET, Docker, PostgreSQL hoặc Thunderbird.
 
@@ -17,8 +17,8 @@ Phần dưới hướng dẫn hóa đơn **bán ra** đã phát hành trên MISA
 - Chọn một ngày có ít hóa đơn. Nhấn **Mở MISA và đăng nhập**. Tự nhập thông tin trong cửa sổ trình duyệt mới. Nếu có OTP hay CAPTCHA, hoàn thành trực tiếp. Không cung cấp các thông tin này cho người hỗ trợ.
 - Dùng phân hệ **Phát hành hóa đơn** tại https://app3.meinvoice.vn/v3/. Chọn đúng doanh nghiệp. Mở Hóa đơn → Hóa đơn. Giữ một tab phát hành, bỏ tìm kiếm cũ và giới hạn số hóa đơn. Hiển thị tên, MST đơn vị đang hoạt động, tổng dòng, ngày lập, mẫu và ký hiệu, số hóa đơn, trạng thái hoặc thời gian phát hành. Để bộ lọc đơn vị ở Tất cả trong phạm vi được cấp quyền.
 - Nhấn **Kiểm tra MST**. Nếu chưa đọc được, mở khu vực thông tin đơn vị đang hoạt động ngay trên màn hình danh sách. Nếu chỉ thấy trang đăng nhập hoặc MST khác, không chạy. Nếu giao diện không cung cấp trường cần thiết, dùng nhập thủ công và báo tên bước lỗi. Không gửi ảnh đăng nhập, URL chứa mã, hóa đơn, cookie hoặc mật khẩu.
-- Đánh dấu **Chỉ kiểm tra danh sách** rồi bấm **Bắt đầu thu thập**. Đối chiếu số khóa, ký hiệu và mục máy tính tiền với giao diện. Nếu MISA không hiển thị mục máy tính tiền riêng, phạm vi được ghi rõ trong báo cáo. Kết quả này chưa bao gồm phần bị ẩn hoặc chưa được cấp quyền.
-- Bỏ dấu kiểm, bấm **Bắt đầu thu thập** một lần để chạy thông thường. Không thao tác trên tab MISA khi đang chạy. Collector lập danh sách trước, đối chiếu XML cũ, chọn từng lô cùng mẫu và ký hiệu, chờ tải, kiểm tra từng XML rồi duyệt lại danh sách. Tối đa 100 dòng mỗi lô, giảm theo giới hạn hiển thị. Không chọn chéo trang. Lô thiếu chỉ thử lại phần thiếu, tối đa ba lượt gồm lượt đầu.
+- Đánh dấu **Chỉ lập danh sách** rồi bấm **Lập danh sách**. Đối chiếu số khóa, ký hiệu và mục máy tính tiền với giao diện. Nếu MISA không hiển thị mục máy tính tiền riêng, phạm vi được ghi rõ trong báo cáo. Kết quả này chưa bao gồm phần bị ẩn hoặc chưa được cấp quyền.
+- Bỏ dấu kiểm, bấm **Thu thập XML** một lần để chạy thông thường. Không thao tác trên tab MISA khi đang chạy. Collector lập danh sách trước, đối chiếu XML cũ, chọn từng lô cùng mẫu và ký hiệu, chờ tải, kiểm tra từng XML rồi duyệt lại danh sách. Tối đa 100 dòng mỗi lô, giảm theo giới hạn hiển thị. Không chọn chéo trang. Lô thiếu chỉ thử lại phần thiếu, tối đa ba lượt gồm lượt đầu.
 - Nếu MISA chuẩn bị tệp nền, Collector chỉ tự chọn thông báo gắn được với mã yêu cầu mới. Trường hợp không rõ, tự chọn đúng thông báo và dùng **Nhập XML / ZIP**. Collector không nhập email thông báo hoặc vượt giới hạn. Không có bước tự động lập, ký, phát hành, chỉnh sửa hay hủy hóa đơn.
 
 ## 3. Gián đoạn và ngoại lệ

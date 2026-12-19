@@ -31,19 +31,24 @@ public partial class MainWindow
         SetControls();
         vm.Message=LocalFiles?"Chọn bảng kê nếu có, sau đó nhập các tệp XML hoặc ZIP.":Vendor=="MISA"?
             "Mở MISA và đăng nhập trước khi bắt đầu.":"Nhập cổng doanh nghiệp Viettel đã xác minh rồi tự đăng nhập. Nên thử với một ngày.";
-        LoadData();vm.Notify();
+        if(!smoke)LoadData();vm.Notify();
     }
     void SetControls(){
         bool vt=Vendor=="VIETTEL",file=LocalFiles;
+        DestinationLabel();
         ProviderName.Text=vt?"Viettel S-Invoice":"MISA meInvoice";
         Hint.Text=file?"Bảng kê là tùy chọn. Có thể nhập nhiều tệp cùng lúc.":"Đăng nhập trực tiếp trong cửa sổ MISA của Collector.";
         void Show(UIElement ui,bool yes)=>ui.Visibility=yes?Visibility.Visible:Visibility.Collapsed;
         Show(PortalArea,vt&&!file);Show(Hint,!vt||file);
-        foreach(var el in new UIElement[]{LoginButton,VerifyButton,StartButton,ListOnly,Force,ContinueButton})Show(el,!file);
+        foreach(var el in new UIElement[]{LoginButton,VerifyButton,StartButton,ListOnly,Force})Show(el,!file);
         LoginButton.Content=vt?"Mở Viettel và đăng nhập":"Mở MISA và đăng nhập";
         Show(StatementButton,file);Show(ClearButton,file&&statement!=null);
         Show(ImportButton,file||!vt);
         ImportButton.Style=file?(Style)FindResource("Primary"):(Style)FindResource(typeof(Button));
+        FromLabel.Text=vt&&!file?"Từ ngày phát hành":"Từ ngày lập";
+        ToLabel.Text=vt&&!file?"Đến ngày phát hành":"Đến ngày lập";
+        BasisLabel.Text=vt&&!file?"Trang Hóa đơn đã phát hành lọc theo ngày phát hành. Ngày lập XML có thể khác.":"Đối chiếu theo ngày lập hóa đơn.";
+        OptionChanged(this,new());
         MissingButton.Content=file?"Bổ sung XML / ZIP":"Thử lại phần thiếu";
         MissingButton.Click-=Resume;MissingButton.Click-=ImportFiles;
         if(file)MissingButton.Click+=ImportFiles;else MissingButton.Click+=Resume;
@@ -65,39 +70,7 @@ public partial class MainWindow
         StatementButton.Content=$"Bảng kê · {statement.Length} khóa…";SetControls();
         vm.Message=$"Đã chọn {statement.Length} khóa. Nhập XML / ZIP để đối chiếu.";
     });
-    void InspectRow(object sender,RoutedEventArgs e)=>Safe(()=>{
-        if(Results.SelectedItem is not Entry entry||current==null)throw new Stop("Chọn một dòng để xem chi tiết.");
-        var run=DB.Get(current);
-        var candidates=entry.Status=="Xung đột"?DB.Conflicts(run,entry):[entry];
-        var layout=new DockPanel{Margin=new Thickness(20)};
-        var dialog=Views.Dialog(this,layout,"Chi tiết hóa đơn · "+entry.Number);
-        var versions=new ComboBox{ItemsSource=candidates.Select((v,i)=>$"Bản {i+1}  ·  SHA-256  {v.Hash}").ToList()};
-        var info=Views.Label("");
-        var table=new DataGrid();
-        Views.Top(layout,versions,info);
-        layout.Children.Add(table);
-        foreach(var (title,prop) in new[]{("Mã","Code"),("Hàng hóa, dịch vụ","Name"),("ĐVT","Unit"),("Số lượng","Quantity"),
-            ("Đơn giá","Price"),("Thành tiền","Amount"),("Thuế","Tax"),("Tính chất","Nature")})Views.Column(table,title,prop);
-        versions.SelectionChanged+=(_,_)=>{
-            if(versions.SelectedIndex<0)return;
-            var item=candidates[versions.SelectedIndex];var r=item.Row;
-            table.ItemsSource=null;
-            info.Text=$"{run.Scope.Label}  ·  {run.Scope.Channel}  ·  {r.Tax}  ·  Mẫu {r.Form}  ·  {r.Series}  ·  Số {item.Number}  ·  {item.Date}\n"+
-                $"Thu thập  {entry.Status}  ·  Phát hành  {entry.Issue}  ·  CQT  {entry.TaxReply}\n{entry.Reason} {item.Related}";
-            if(item.Path=="")return;
-            try{
-                var details=DB.Inspect(item);var a=item.Amounts!;
-                info.Text+=$"\n{item.Type}  ·  Khách hàng  {details.Name}  ·  MST mua  {details.BuyerTax}\n"+
-                    $"XML  {a.Currency}  ·  Trước thuế  {a.Net}  ·  GTGT  {a.Vat}  ·  Thanh toán  {a.Paid}  ·  {a.Lines} dòng";
-                if(entry.Row.Listed is Money b)info.Text+=$"\nBảng kê  {b.Currency}  ·  Trước thuế  {b.Net}  ·  GTGT  {b.Vat}  ·  Thanh toán  {b.Paid}";
-                info.Text+="\nNguồn nhận  "+string.Join("  /  ",DB.Origins(r.Tax,item.Hash));
-                table.ItemsSource=details.Items;
-            }catch(Exception ex){info.Text+="\n"+Workflow.Message(ex);}
-        };
-        versions.SelectedIndex=0;
-        if(smoke)dialog.ContentRendered+=(_,_)=>dialog.Close();
-        dialog.ShowDialog();
-    });
+
 }
 
 static class Views

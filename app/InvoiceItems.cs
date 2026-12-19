@@ -72,7 +72,7 @@ public static partial class InvoiceWorkbook
         public void UseStyle(int column, XElement source) => cells[column].SetAttributeValue("s", (string?)source.Attribute("s"));
     }
 
-    static void PopulateItems(XElement sheet, ExcelInvoice[] invoices, int last, CancellationToken ct)
+    static void PopulateItems(XElement sheet, ExcelInvoice[] invoices, int last, CancellationToken ct, bool sales)
     {
         var totalRow = last + 1;
         var views = sheet.Element(X + "sheetViews")!;
@@ -116,7 +116,8 @@ public static partial class InvoiceWorkbook
                 row.Text(5, item.Unit);
                 row.Number(6, item.Quantity);
                 row.Number(7, item.Price);
-                var (value, formula) = item.Total(n);
+                // A sales description may have quantities but no declared amount.
+                var (value, formula) = sales && item.Amount == null ? (null, null) : item.Total(n);
                 if (formula != null) row.Formula(8, formula);
                 row.Number(8, value);
                 if (item.Quantity % 1 is not (null or 0)) row.UseStyle(6, fractional[alternate][6]);

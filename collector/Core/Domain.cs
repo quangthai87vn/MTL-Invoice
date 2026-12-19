@@ -24,11 +24,14 @@ public sealed record Scope(string Company, string Tax, DateOnly From, DateOnly T
     public bool Includes(Row r) => r.Tax == Tax && (Form==""||r.Form==Form) && r.Date>=From && r.Date<=To && (Series=="" || Series==r.Series || Series==r.Form+r.Series);
     public string Label=>Provider=="MISA"?"MISA meInvoice":"Viettel S-Invoice";
     public string Channel=>Mode=="File"?"Tệp trên máy":"Đăng nhập Web";
+    public bool SameSource(Scope other)=>Tax==other.Tax&&Provider==other.Provider&&Mode==other.Mode&&Series==other.Series&&Form==other.Form;
     public bool SamePeriod(Scope other)=>Tax==other.Tax&&Provider==other.Provider&&From==other.From&&To==other.To&&Series==other.Series&&Form==other.Form;
     public override string ToString() => $"{Provider} · {Tax}  ·  {From:dd/MM/yyyy} – {To:dd/MM/yyyy}  ·  {(Series==""?"Tất cả":Series)}";
 }
-public record Row(string Tax,string Form,string Series,string Number,DateOnly Date,string Status="",string Ref="",string Source="",string Authority="",string Kind="",Money? Listed=null)
+public record Row(string Tax,string Form,string Series,string Number,DateOnly Date,string Status="",string Ref="",string Source="",string Authority="",string Kind="",Money? Listed=null, WebFields? Web=null)
 {
+    public bool Publication => Source=="viettel" && Web?.Publication==true;
+    public bool DateMatches(Row xml)=>Publication || Date==xml.Date;
     public string Key => $"{Tax}|{Form}|{Series}|{Number.TrimStart('0')}";
     public bool Valid => Scope.ValidTax(Tax) && Regex.IsMatch(Form,@"^[0-9]{1,3}$") &&
         Regex.IsMatch(Series,@"^[A-Z0-9_-]{1,24}$") && Regex.IsMatch(Number,@"^[0-9]{1,24}$") && Number.TrimStart('0')!="";
@@ -37,10 +40,17 @@ public record Row(string Tax,string Form,string Series,string Number,DateOnly Da
     public string Hold => Regex.IsMatch(Status+" "+Authority+" "+Kind,"nháp|chờ phát hành|chưa phát hành|phiếu xuất kho|biên lai|điều chỉnh|thay thế|đã hủy|đã huỷ|bị hủy|bị huỷ|từ chối|không cấp mã",RegexOptions.IgnoreCase)
         ? "Trạng thái phát hành cần kiểm tra trước khi nhập." : "";
 }
+public sealed record WebFields(bool Publication,int Page,int? Index,string RawId,string RawForm,string Clock,
+    string Buyer,string BuyerTax,string Sent,string Code,string Conversion,string Declared,string Report,string Agreement,
+    string Sort,string Warning="");
 public record Money(string Currency,decimal? Net,decimal? Vat,decimal? Paid,int Lines);
-public record Bill(Row Identity,Money Amounts,string Reason,string Related,string Kind="");
+public record Bill(Row Identity,Money Amounts,string Reason,string Related,string Kind="",Row? Reference=null);
 public record Product(string Code,string Name,string Unit,decimal? Quantity,decimal? Price,decimal? Amount,string Tax,string Nature);
-public record Preview(string Name,string BuyerTax,List<Product> Items);
+public record Preview(string Name,string BuyerTax,List<Product> Items)
+{
+    public string TaxCode {get;init;}="";
+    public string TaxReason {get;init;}="NO_MCCQT";
+}
 public static class Files
 {
     public const int MiB=1024*1024, XmlMax=16*MiB, Max=32*MiB, Entries=200, SourceMax=128*MiB;
@@ -122,7 +132,8 @@ public static class Reader
         .Select(c=> {try{return new RegionInfo(c.Name).ISOCurrencySymbol;}catch(ArgumentException){return "";}})
         .Append("VND").Where(c=>c.Length==3 && c!="XXX").ToHashSet();
     public static Bill Parse(byte[] bytes)=>Parse(bytes,out _);
-    public static Bill Parse(byte[] bytes,out Preview detail)
+    public static Bill Parse(byte[] bytes,out Preview detail)=>Parse(bytes,out detail,out _);
+    internal static Bill Parse(byte[] bytes,out Preview detail,out XElement document)
     {
         if(bytes.Length>Files.XmlMax)throw new Stop("XML vượt 16 MiB.");
         if(Files.Pdf(bytes))throw new Stop("Đây là PDF, cần tệp XML.");
@@ -137,6 +148,7 @@ public static class Reader
             using var reader=XmlReader.Create(input,cfg);
             var root=XElement.Load(reader);
             var doc=root.DescendantsAndSelf().Single(x=>x.Name.LocalName=="DLHDon");
+            document=doc;
             var h=One(doc,"TTChung"); var b=One(doc,"NDHDon"); var t=One(b,"TToan");
             var seller=Val(One(b,"NBan"),"MST"); var buyer=Val(One(b,"NMua"),"MST");
             if(!DateOnly.TryParseExact(Val(h,"NLap").Split('T')[0],["yyyy-MM-dd","dd/MM/yyyy"],CultureInfo.InvariantCulture,DateTimeStyles.None,out var d))
@@ -149,6 +161,13 @@ public static class Reader
             var client=One(b,"NMua");
             detail=new Preview(Val(client,"Ten") is {Length:>0} n?n:Val(client,"HVTNMHang"),buyer,
                 items.Select(i=>new Product(Val(i,"MHHDVu"),Val(i,"THHDVu"),Val(i,"DVTinh"),Num(i,"SLuong"),Num(i,"DGia"),Num(i,"ThTien"),Val(i,"TSuat"),Val(i,"TChat"))).ToList());
+            // Only a sibling on this exact invoice. Never take a lookup code or a code from a signed attachment.
+            if(doc.Parent is { } invoice && invoice.Name.LocalName=="HDon"){
+                var tags=invoice.Elements().Where(x=>x.Name.LocalName=="MCCQT").ToArray();
+                string code=tags.Length==1&&!tags[0].HasElements?tags[0].Value.Trim():"";
+                bool ok=TaxFacts.IsCode(code);
+                detail=detail with{TaxCode=ok?code:"",TaxReason=ok?"OK":tags.Length>0?"INVALID_MCCQT":"NO_MCCQT"};
+            }
             var m=new Money(Val(h,"DVTTe").ToUpperInvariant(),Num(t,"TgTCThue"),Num(t,"TgTThue"),Num(t,"TgTTTBSo"),items.Length);
             var reasons=new List<string>();
             if(!codes.Contains(m.Currency))reasons.Add(m.Currency==""?"Thiếu DVTTe":"Mã tiền tệ cần kiểm tra");
@@ -166,7 +185,13 @@ public static class Reader
             var nature=Val(refEl,"TCHDon") is {Length:>0} type?type:Val(h,"TCHDon");
             var kind=nature switch{"2"=>"Thay thế","3"=>"Điều chỉnh",_=>Val(h,"THDon")};
             if(kind=="")kind=refEl==null?"Hóa đơn":"Liên quan";
-            return new(row,m,string.Join(" · ",reasons),rel,kind);
+            Row? reference=null;
+            string RelatedValue(string key,string fallback)=>Val(refEl,key) is {Length:>0} value?value:Val(refEl,fallback);
+            if(refEl!=null&&DateOnly.TryParseExact(RelatedValue("NLHDCLQuan","NLap"),"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out var rd)){
+                var candidate=new Row(seller,RelatedValue("KHMSHDCLQuan","KHMSHDon"),RelatedValue("KHHDCLQuan","KHHDon").ToUpperInvariant(),RelatedValue("SHDCLQuan","SHDon"),rd);
+                if(candidate.Valid&&candidate.Key!=row.Key)reference=candidate;
+            }
+            return new(row,m,string.Join(" · ",reasons),rel,kind,reference);
         }
         catch(Exception e) when(e is XmlException or InvalidOperationException or OverflowException or ArgumentException)
         {throw new Stop("XML không hợp lệ, có DTD, trường trùng hoặc thiếu DLHDon duy nhất.");}

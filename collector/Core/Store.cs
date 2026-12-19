@@ -9,7 +9,11 @@ namespace Collector;
 public record Run(string Id,Scope Scope,string Started,string State,bool Complete,string Note);
 public record Entry(Row Row,string Status,string Reason="",string Hash="",string Path="",Money? Amounts=null,string Related="")
 {
+    public bool Verified=>Ready || Preview!=null&&XmlDate!=null&&Hash!=""&&Path!=""&&Status!="Thiếu";
     public bool Ready => Status is "Đã tải" or "Đã có";
+    [System.Text.Json.Serialization.JsonIgnore] public Preview? Preview {get;init;}
+    public Row? Reference {get;init;}
+    public DateOnly? XmlDate {get;init;}
     public string Type {get;init;}="";
     public string Buyer {get;init;}="";
     public string BuyerTax {get;init;}="";
@@ -29,13 +33,24 @@ public sealed partial class Store : IDisposable
 {
     public string Root {get;}
     public int NeedsRecovery {get;private set;}
-    readonly FileStream locked;
+    readonly FileStream? locked;
     readonly SqliteConnection db;
+    public const string DirectoryName="MTL-Collector-Store";
+    public static string SelectedParent(string selected)
+    {
+        if(!Path.IsPathFullyQualified(selected))throw new Stop("Chọn một thư mục kho trên máy.");
+        var folder=new DirectoryInfo(selected);
+        if(folder.Name.Equals(DirectoryName,StringComparison.OrdinalIgnoreCase))folder=folder.Parent!;
+        for(var d=folder;d!=null;d=d.Parent)
+            if(File.Exists(Path.Combine(d.FullName,".collector-v1")))
+                throw new Stop("Không tạo kho lồng nhau. Hãy chọn MTL-Collector-Store hoặc thư mục cha của kho.");
+        return folder.FullName;
+    }
     public static string Home=>Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"MTL Invoice Collector");
     public static string Prepare(string parent)
     {
         if(!Path.IsPathFullyQualified(parent) || parent.StartsWith(@"\\") || parent.Contains("..")) throw new Stop("Chọn thư mục riêng trên ổ cục bộ.");
-        string root=Path.GetFullPath(Path.Combine(parent,"MTL-Collector-Store"));
+        string root=Path.GetFullPath(Path.Combine(parent,DirectoryName));
         if(new DriveInfo(Path.GetPathRoot(root)!).DriveType!=DriveType.Fixed)throw new Stop("Cần ổ cục bộ hỗ trợ quyền NTFS.");
         for(var d=new DirectoryInfo(root);d!=null;d=d.Parent)
         {
@@ -64,6 +79,7 @@ public sealed partial class Store : IDisposable
         db=new SqliteConnection(new SqliteConnectionStringBuilder{DataSource=Full("collector.sqlite"),Pooling=false}.ToString());
         try{
             db.Open();
+            PrepareObservations();
             Exec("""
             PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA busy_timeout=4000;
             CREATE TABLE IF NOT EXISTS runs(id TEXT PRIMARY KEY,scope TEXT,started TEXT,state TEXT,complete INTEGER,note TEXT);
@@ -79,7 +95,14 @@ public sealed partial class Store : IDisposable
             Recover();
         }catch{Dispose();throw;}
     }
-    public void Dispose(){db.Dispose();locked.Dispose();}
+    internal static Store ReadOnly(string root)=>new Store(root,true);
+    Store(string root,bool readOnly){
+        Root=Path.GetFullPath(root);
+        db=new SqliteConnection(new SqliteConnectionStringBuilder{DataSource=Full("collector.sqlite"),Pooling=false,Mode=SqliteOpenMode.ReadOnly}.ToString());
+        try{db.Open();Exec("PRAGMA query_only=ON");}
+        catch{Dispose();throw;}
+    }
+    public void Dispose(){db.Dispose();locked?.Dispose();}
     public string Full(string rel)
     {
         var path=Path.GetFullPath(Path.Combine(Root,rel));
@@ -144,6 +167,10 @@ public sealed partial class Store : IDisposable
     {
         try{return Files.Sha(Files.Read(Full(rel)))==hash;}catch(Exception e) when(e is IOException or Stop or UnauthorizedAccessException){return false;}
     }
+    // Use exactly the same destination for a direct download and a recovered XML.
+    static string XmlPath(Scope scope,Bill bill,string hash)=>
+        Path.Combine(scope.Provider,scope.Tax,bill.Identity.Date.Year.ToString("D4",System.Globalization.CultureInfo.InvariantCulture),
+            bill.Identity.Date.Month.ToString("D2",System.Globalization.CultureInfo.InvariantCulture),"XML",hash+".xml");
     void Recover()
     {
         var roots=new[]{"MISA","VIETTEL"}.Select(Full).Where(Directory.Exists);
@@ -173,7 +200,7 @@ public sealed partial class Store : IDisposable
         string hash=Files.Sha(bytes), tax=run.Scope.Tax;
         var known=Query("SELECT rel FROM docs WHERE tax=$0 AND hash=$1",r=>r.GetString(0),tax,hash).SingleOrDefault();
         var rel=known??(bill==null?Path.Combine(run.Scope.Provider,tax,"Can-kiem-tra",hash+".bin"):
-            Path.Combine(run.Scope.Provider,tax,bill.Identity.Date.ToString("yyyy"),bill.Identity.Date.ToString("MM"),"XML",hash+".xml"));
+            XmlPath(run.Scope,bill,hash));
         bool duplicate=known!=null && Intact(rel,hash);
         if(!duplicate)
         {
@@ -182,7 +209,7 @@ public sealed partial class Store : IDisposable
         }
         if(bill!=null && rel.EndsWith(".bin"))
         {
-            var target=Path.Combine(run.Scope.Provider,tax,bill.Identity.Date.ToString("yyyy"),bill.Identity.Date.ToString("MM"),"XML",hash+".xml");
+            var target=XmlPath(run.Scope,bill,hash);
             Directory.CreateDirectory(Path.GetDirectoryName(Full(target))!);
             if(!File.Exists(Full(target))) File.Move(Full(rel),Full(target));
             if(!Intact(target,hash))throw new Stop("Bản khôi phục sai mã băm.");
@@ -210,31 +237,48 @@ public sealed partial class Store : IDisposable
             try{bill=Reader.Parse(data);}
             catch(Stop e){Hold(run,data,e.Message,attempt);return;}
             var row=bill.Identity;
-            if(!run.Scope.Includes(row)){Hold(run,data,row.Tax!=run.Scope.Tax?"Sai MST bên bán.":"Ngoài kỳ hoặc ký hiệu.",attempt); return;}
+            bool issued=selected!=null && selected.TryGetValue(row.Key,out var listed) && listed.Publication &&
+                run.Scope.Provider=="VIETTEL" && run.Scope.Includes(listed);
+            if(!issued&&!run.Scope.Includes(row)){Hold(run,data,row.Tax!=run.Scope.Tax?"Sai MST bên bán.":"Ngoài kỳ hoặc ký hiệu.",attempt); return;}
             if(selected!=null){
-                if(!selected.TryGetValue(row.Key,out var wanted) || wanted.Date!=row.Date)
+                if(!selected.TryGetValue(row.Key,out var wanted) || !wanted.DateMatches(row))
                 {Hold(run,data,"Không khớp danh sách lô hoặc ngày lập.",attempt);return;}
                 row=wanted;
             }else Expect(run.Id,[row]);
             Save(run,data,bill,row,bill.Reason,attempt);
     }
-    public List<Entry> Check(Run run,IEnumerable<Row>? input=null, bool auditRefresh=true)
+    public List<Entry> Check(Run run,IEnumerable<Row>? input=null, bool auditRefresh=true, CancellationToken ct=default)
     {
         var rows=(input??Rows(run.Id)).ToList();
         var provenance=Seen(run.Scope);
         var index=Docs(run.Scope.Tax).Where(x=>x.Key!="").ToLookup(x=>x.Key);
         var failed=auditRefresh?Receipts(run.Id).Where(x=>x.Reason=="Chưa kiểm tra lại được phiên bản.").Select(x=>x.Key).ToHashSet():[];
         return rows.Select(r=>{
+            ct.ThrowIfCancellationRequested();
             var versions=index[r.Key].ToArray();
             if(versions.Length==0 || !versions.Any(v=>provenance.ContainsKey(v.Hash)))return new Entry(r,"Thiếu","Chưa nhận được XML đúng khóa.");
             if(versions.Length>1)return new Entry(r,"Xung đột",$"{versions.Length} bản khác SHA-256, giữ toàn bộ để kiểm tra.");
-            var v=versions[0];var b=v.Bill!;
-            if(!Intact(v.Rel,v.Hash))return new Entry(r,"Thiếu","Tệp mất hoặc sai SHA-256.");
-            if(b.Identity.Date!=r.Date || (r.Source is "normal" or "cash" or "viettel" && provenance[v.Hash] is Row last && last.Source==r.Source && (last with { Number=r.Number })!=r))return new Entry(r,"Thiếu","Ngày, trạng thái hoặc tham chiếu đã đổi. Cần tải lại.");
+            var v=versions[0];
+            Bill b; Preview preview;
+            try{
+                var data=Files.Read(Full(v.Rel),Files.XmlMax);
+                if(Files.Sha(data)!=v.Hash)return new Entry(r,"Thiếu","Tệp sai SHA-256.",v.Hash,v.Rel);
+                b=Reader.Parse(data,out preview);
+            }catch(Exception ex)when(ex is IOException or Stop or UnauthorizedAccessException){
+                return new Entry(r,ex is Stop?"Cần kiểm tra":"Thiếu",ex is Stop?ex.Message:"Tệp mất hoặc không đọc được.",v.Hash,v.Rel);
+            }
+            if(!r.Valid || !run.Scope.Includes(r) || b.Identity.Key!=r.Key || (r.Publication && run.Scope.Provider!="VIETTEL"))
+                return new Entry(r,"Cần kiểm tra","Sai khóa XML hoặc ngoài phạm vi.",v.Hash,v.Rel);
+            var changed=provenance[v.Hash] is Row last && last.Source==r.Source &&
+                (r.Source is "normal" or "cash" ? (last with {Number=r.Number})!=r :
+                 r.Source=="viettel" && (last.Date!=r.Date||last.Status!=r.Status||last.Ref!=r.Ref||last.Authority!=r.Authority||last.Kind!=r.Kind));
+            if(!r.DateMatches(b.Identity)||changed)return new Entry(r,"Thiếu","Ngày, trạng thái hoặc tham chiếu đã đổi. Cần tải lại.",v.Hash,v.Rel,b.Amounts,b.Related)
+                {XmlDate=b.Identity.Date,XmlNumber=b.Identity.Number,Preview=preview,Buyer=preview.Name,BuyerTax=preview.BuyerTax};
             var why=failed.Contains(r.Key)?"Chưa kiểm tra lại được phiên bản.":r.Hold!=""?r.Hold:b.Reason;
+            if(r.Web?.Warning is {Length:>0} warn)why=(why+" "+warn).Trim();
             var delta=Compare(r.Listed,b.Amounts);
             if(delta!="")why=(why+" "+delta).Trim();
-            return new Entry(r,why!=""?"Cần kiểm tra":v.First==run.Id?"Đã tải":"Đã có",why,v.Hash,v.Rel,b.Amounts,b.Related){Type=b.Kind,XmlNumber=b.Identity.Number};
+            return new Entry(r,why!=""?"Cần kiểm tra":v.First==run.Id?"Đã tải":"Đã có",why,v.Hash,v.Rel,b.Amounts,b.Related){Type=b.Kind,XmlNumber=b.Identity.Number,Reference=b.Reference,XmlDate=b.Identity.Date,Preview=preview,Buyer=preview.Name,BuyerTax=preview.BuyerTax};
         }).ToList();
     }
     public List<string> Versions(Run run,string key)=>Query("SELECT hash FROM docs WHERE tax=$0 AND k=$1 ORDER BY hash",r=>r.GetString(0),run.Scope.Tax,key);

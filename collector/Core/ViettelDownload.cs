@@ -6,6 +6,86 @@ namespace Collector;
 
 public sealed partial class Viettel
 {
+    // Issued invoices have a separate seller block. During this dialog the list
+    // may be aria-hidden, so the ordinary page guard is only valid before/after.
+    static object IssuedIdentity(Scope s,Row row)=>new{
+        tax=s.Tax,company=s.Company,form=row.Form,series=row.Series,number=row.Number
+    };
+    async Task<string> IssuedState(object identity){
+        var state=await Read<string>("issuedDetail",true,identity);
+        return state switch {
+            "stop"=>throw new Stop("Viettel yêu cầu xác thực hoặc hạn chế truy cập. Kiểm tra lại phiên đăng nhập."),
+            "supplier"=>throw new Stop("Nhà cung cấp phía sau chi tiết Viettel đã thay đổi hoặc không khớp hồ sơ."),
+            "seller"=>throw new Stop("Tên hoặc MST bên bán trong chi tiết Viettel không khớp hồ sơ. Đã dừng tải."),
+            "key"=>throw new Stop("Mẫu số, ký hiệu, số hóa đơn hoặc ngày lập trong chi tiết Viettel không hợp lệ hoặc sai dòng."),
+            "ambiguous"=>throw new Stop("Có nhiều cửa sổ hoặc bản thể hiện. Đóng chi tiết và kiểm tra lại danh sách Viettel."),
+            _=>state
+        };
+    }
+    async Task WaitIssued(object identity,bool needXml,CancellationToken ct){
+        string state="";
+        for(int i=0;i<30;i++){
+            await Task.Delay(testing?20:250,ct);
+            state=await IssuedState(identity);
+            if(state=="ready"&&(!needXml||await Has("issuedXml",true,identity)))return;
+        }
+        throw new Stop(state switch {
+            "missingSeller"=>"Chưa đọc được duy nhất tên và MST tại mục Đơn vị bán hàng trong chi tiết Viettel.",
+            "missingKey"=>"Chưa đọc đủ ký hiệu, số hóa đơn và ngày lập trong chi tiết Viettel.",
+            "ready"=>"Không xác định được duy nhất nút Tải XML trong chi tiết Viettel.",
+            _=>"Viettel chưa hiển thị đầy đủ chi tiết. Đóng cửa sổ chi tiết rồi nhấn Tiếp tục."
+        });
+    }
+    async Task ReturnToList(Scope s,object identity,CancellationToken ct){
+        // Some versions close the dialog automatically on download.
+        var state=await IssuedState(identity);
+        if(state=="ready")await Click("issuedClose",true,identity);
+        else if(state!="closed")throw new Stop("Chi tiết Viettel thay đổi khi đang đọc. Kiểm tra lại hóa đơn.");
+        for(int i=0;i<32;i++){
+            await Task.Delay(testing?20:200,ct);
+            if(await Read<bool>("listRestored")){await VerifyRange(s);return;}
+        }
+        await Guard(s);
+        throw new Stop("Danh sách chưa hiện lại sau khi xem chi tiết. Đóng chi tiết và nhấn Tiếp tục.");
+    }
+    async Task<Arrival> DownloadIssued(Scope s,Sheet page,Row row,Item item,CancellationToken ct){
+        var identity=IssuedIdentity(s,row);
+        ct.ThrowIfCancellationRequested();
+        if(!row.Publication||!s.Includes(row)||await Read<bool>("dialog")||!await Click("detail",arg:item.key,optional:true))
+            throw new Stop("Chưa xác định duy nhất nút xem chi tiết trên dòng hóa đơn đã phát hành.");
+        await WaitIssued(identity,true,ct);
+        var channel=Channel.CreateBounded<IDownload>(10);
+        downloads=channel;
+        ct.ThrowIfCancellationRequested();
+        await Click("issuedXml",true,identity);
+        using var limit=CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limit.CancelAfter(TimeSpan.FromSeconds(testing?2:65));
+        byte[]? pdf=null,bytes=null;
+        try{
+            while(bytes==null){
+                var next=channel.Reader.ReadAsync(limit.Token).AsTask();
+                while(!next.IsCompleted){
+                    if(await Task.WhenAny(next,Task.Delay(testing?30:500,limit.Token))==next)break;
+                    limit.Token.ThrowIfCancellationRequested();
+                    await IssuedState(identity);
+                }
+                var path=await (await next).PathAsync().WaitAsync(limit.Token);
+                if(path==null)break;
+                var data=Files.Read(path);
+                if(Files.Pdf(data))pdf=data;else bytes=data;
+            }
+        }catch(Exception e)when(!ct.IsCancellationRequested&&e is OperationCanceledException or PlaywrightException){
+            // Only retry a failed transfer after restoring and checking the same page.
+        }
+        downloads=null;
+        await ReturnToList(s,identity,ct);
+        var after=await Parse(s,ct:ct);
+        if(after.Signature!=page.Fingerprint||after.Table.total!=page.Total||after.Table.start!=page.Start)
+            throw new Stop("Danh sách Viettel thay đổi sau khi tải. Kiểm tra lại phạm vi.");
+        if(pdf!=null)db.Hold(run,pdf,"PDF đính kèm");
+        if(bytes==null)throw new Transient();
+        return new(bytes,[]);
+    }
     async Task Choose(Scope s,Parsed data,Row[] rows,bool panel)
     {
         if(rows.Length>data.Table.limit)throw new Stop("Lô vượt giới hạn hiện tại của Viettel.");
@@ -37,6 +117,7 @@ public sealed partial class Viettel
     async Task<bool> Panel(Scope s,Parsed data,Row[] rows,CancellationToken ct)
     {
         bool detail=rows.Length==1 && await Has("detail",arg:data.Map[rows[0].Key].item.key);
+        if(!detail && await Read<bool>("compact"))throw new Stop("Chưa xác định duy nhất nút xem chi tiết. Mở chi tiết và bổ sung XML từ máy.");
         if(!detail && await Read<bool>("selectionAction")&&rows.All(r=>data.Map[r.Key].item.box)){
             var type=await FileType(false,false);
             await Choose(s,data,rows,false);
@@ -46,11 +127,11 @@ public sealed partial class Viettel
         }
         var row=rows.Single();
         if(detail && await Click("detail",arg:data.Map[row.Key].item.key)){
+            var identity=new{number=row.Number,series=row.Series,form=row.Form,day=row.Day,tax=s.Tax,publication=row.Publication};
             await Stable(s,ct);
-            if(!await Read<bool>("dialog")||!await ExplicitXml(true) ||
-                !await Read<bool>("detailIdentity",true,new{number=row.Number,series=row.Series,form=row.Form,day=row.Day}))
-                throw new Stop("Không xác minh được định danh trong chi tiết hóa đơn.");
-            return true;
+            if(await Read<bool>("dialog")&&await ExplicitXml(true)&&
+                await Read<bool>("detailIdentity",true,identity))return true;
+            throw new Stop("Không xác minh được định danh trong chi tiết hóa đơn. Kiểm tra MST, ký hiệu, số và ngày lập.");
         }
         if(!await Has("multi")&&!await Has("archive")){
             if(await Click("utilities",optional:true))await Stable(s,ct);
@@ -100,7 +181,7 @@ public sealed partial class Viettel
                 throw new Stop("Lô không hợp lệ.");
             var data=await Parse(s);
             if(data.Signature!=page.Fingerprint||page.Total!=data.Table.total||
-                selection.Any(r=>!data.Map.TryGetValue(r.Key,out var match)||match.row!=r))throw new Stop("Danh sách thay đổi trước khi tải.");
+                selection.Any(r=>!data.Map.TryGetValue(r.Key,out var match)||match.row!=(r with {Web=r.Web==null?null:r.Web with {Page=0}})))throw new Stop("Danh sách thay đổi trước khi tải.");
             var keys=selection.Select(x=>x.Key).Order().ToArray();
             var pending=db.Waiting(s.Tax).Where(p=>p.Keys.Intersect(keys).Any()).ToArray();
             var row=selection[0];
@@ -110,6 +191,10 @@ public sealed partial class Viettel
             if(job!=null&&(pending.Length!=1||!job.Keys.SequenceEqual(keys)||job.Origin!=origin||job.From!=s.From||job.To!=s.To||
                 job.Form!=row.Form||job.Series!=row.Series||job.Request==""))
                 throw new Stop("Có tác vụ cũ chưa khớp phạm vi. Không gửi lại. Chọn đúng tệp từ lịch sử offline và bổ sung trên máy.");
+            if(ByPublication&&job==null){
+                if(selection.Length!=1)throw new Stop("Mỗi chi tiết Viettel chỉ tải một hóa đơn.");
+                return await DownloadIssued(s,page,row,data.Map[row.Key].item,ct);
+            }
             var channel=Channel.CreateBounded<IDownload>(10);
             if(job==null){
                 panel=await Panel(s,data,selection,ct);

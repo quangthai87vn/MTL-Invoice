@@ -1,5 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
+    <Compile Include="../../app/InvoiceSheets.cs;../../app/InvoiceItems.cs" LinkBase="Excel" />
+    <EmbeddedResource Include="../../app/InvoiceTemplate.xlsx" LogicalName="MTL.InvoiceTemplate.xlsx" />
     <EmbeddedResource Include="Viettel.js" LogicalName="Viettel.js" />
     <EmbeddedResource Include="Surface.js" LogicalName="Surface.js" />
     <PackageReference Include="Microsoft.Playwright" Version="1.66.0" />

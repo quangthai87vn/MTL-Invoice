@@ -95,6 +95,7 @@ partial class Program
             File.Delete(gone);Check(db.Check(second)[5].Status=="Thiếu","lost file");
             Console.WriteLine("PASS cross-source SHA, conflict, mixed ZIP, negative USD, replacement, missing file");
         }
+        CheckBoard(root+"-audit",Path.Combine(output,"board"));
         await BrowserViet(root+"-web");
     }
     static void CopyReport(string source,string target){

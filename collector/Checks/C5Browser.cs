@@ -12,6 +12,7 @@ partial class Program
     }
     static async Task BrowserViet(string root)
     {
+        await Issued(root+"-issued");
         foreach(string url in new[]{"http://sinvoice.viettel.vn","https://sinvoice.viettel.vn.evil.invalid","https://sinvoice.viettel.vn/?code=test","https://sinvoice.viettel.vn/tra-cuu"})
             Reject(()=>Publisher.Validate(url),"untrusted portal");
         var s=Viet with {Mode="Web"};

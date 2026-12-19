@@ -12,25 +12,16 @@ namespace Collector;
 
 public sealed class CollectorViewModel : INotifyPropertyChanged
 {
-    public string Subtitle {get;set;}="Hóa đơn bán ra  ·  MISA meInvoice";
-    public string Message {get;set;}="Nhập hồ sơ và kỳ lập, sau đó mở MISA để tự đăng nhập.";
+    public string Message {get;set;}="";
     public string PathLabel {get;set;}="";
-    public string Current {get;set;}="Chưa chọn lần thu thập.";
     public bool Busy {get;set;}
-    public Visibility BusyVisibility=>Busy?Visibility.Visible:Visibility.Collapsed;
     public bool Idle=>!Busy;
-    public string ExpectedLabel {get;set;}="Danh sách kỳ vọng";
-    public int Expected {get;set;}
-    public string Got {get;set;}="0  /  0";
-    public string Holds {get;set;}="0  /  0";
-    public int Dup {get;set;}
-    public List<Entry> VisibleRows {get;set;}=[];
     public event PropertyChangedEventHandler? PropertyChanged;
     public void Notify()=>PropertyChanged?.Invoke(this,new(null));
 }
 record ProfileList(string Parent,List<Scope> Items);
 record PastRow(string Id,string Time,Scope Scope,string State,Counts? Stats);
-record PackageRow(string Time,string Tax,string State,int N,string Folder,string Import);
+record PackageRow(string Id,Bundle Bundle,string Time,string Tax,string State,int N,string Folder,string Import);
 
 public partial class MainWindow : Window
 {
@@ -45,7 +36,7 @@ public partial class MainWindow : Window
     CancellationTokenSource? cancel;
     bool paused,closing;
     string? current;
-    List<Entry> all=[];
+    Bundle? selectedBundle;
     string Config=>Path.Combine(home,"profiles.json");
     public MainWindow(bool smoke)
     {
@@ -53,22 +44,29 @@ public partial class MainWindow : Window
         home=smoke?Path.Combine(Path.GetTempPath(),"collector-smoke-"+Guid.NewGuid().ToString("N")):Store.Home;
         Directory.CreateDirectory(home);
         InitializeComponent();
-        DataContext=vm;
+        DataContext=vm;InitBoard();
+        vm.PropertyChanged+=(_,_)=>UpdateActivity();
         Height=Math.Min(Height,SystemParameters.WorkArea.Height-12);Width=Math.Min(Width,SystemParameters.WorkArea.Width-12);
         profiles=File.Exists(Config)?JsonSerializer.Deserialize<ProfileList>(File.ReadAllBytes(Config))!:new(home,[]);
         ProviderBox.SelectionChanged+=ChangeProvider;ModeBox.SelectionChanged+=ChangeMode;
+        Tax.TextChanged+=(_,_)=>DestinationLabel();
         var today=TimeZoneInfo.ConvertTimeBySystemTimeZoneId(DateTime.UtcNow,"SE Asia Standard Time");
         From.SelectedDate=new DateTime(today.Year,today.Month,1);To.SelectedDate=today.Date;
         Series.ItemsSource=new[]{"Tất cả"};
         if(profiles.Items.Count>0)SelectScope(profiles.Items[0]);else SetControls();
-        FilterBox.ItemsSource=new[]{"Tất cả kết quả","Thiếu","Cần kiểm tra","Xung đột","Cách ly","Đã có","Đã tải","Tệp kèm"};
-        FilterBox.SelectedIndex=0;
-        try{store=new(profiles.Parent);vm.PathLabel=DB.Root;LoadData();
-            if(DB.NeedsRecovery>0)vm.Message=$"{DB.NeedsRecovery} tệp thiếu, đang ghi dở hoặc cần đối chiếu lại. Mở Lịch sử và tiếp tục.";
-        }
-        catch(Exception ex){vm.Message=Workflow.Message(ex);}
-        Nav.SelectedIndex=0;
-        if(smoke)ContentRendered+=Smoke;
+        Nav.SelectedIndex=0;ShowReport(null);
+        Loaded+=Initialize;
+    }
+    async void Initialize(object sender,RoutedEventArgs e){
+        Loaded-=Initialize;
+        vm.Busy=true;vm.Message="Đang đọc kho và kiểm tra XML…";vm.Notify();
+        try{
+            store=await Task.Run(()=>new Store(profiles.Parent));DestinationLabel();await LoadAsync();
+            vm.Message=DB.NeedsRecovery>0?$"{DB.NeedsRecovery} tệp cần kiểm tra lại trong kho.":"";
+        }catch(Exception ex){vm.Message=Workflow.Message(ex);}
+        vm.Busy=false;vm.Notify();
+        if(closing){Close();return;}
+        if(smoke) Smoke(this,EventArgs.Empty);
     }
     async void Smoke(object? sender,EventArgs e)
     {
@@ -94,11 +92,13 @@ public partial class MainWindow : Window
                 var map=new Mapping(this,new Statements(Path.Combine(sample,"bang-ke.csv")),scope,true);
                 if(map.ShowDialog()!=true||map.Rows.Length!=10)throw new Exception();
                 var test=DB.Import(scope,[Path.Combine(sample,"01-lan-dau.zip")],map.Rows,false,default);
-                current=test.Id;LoadData();
-                if(all.Count(x=>x.Ready)!=7||vm.Dup!=1||vm.Expected!=10)throw new Exception();
-                Results.SelectedItem=all.First(x=>x.Ready);InspectRow(this,new());
+                current=test.Id;await LoadAsync();
+                if(report?.Good!=7||report.Repeated!=1||report.Items.Count!=10)throw new Exception();
+                OpenDetail(report.Items.First(x=>x.Entry.Ready));ClosePane(this,new());
+                await TestSwitch(scope,sample);
+                await TestBoard(sample);
                 foreach(int i in new[]{1,2,3,4,0}){Nav.SelectedIndex=i;UpdateLayout();}
-                vm.Message=test.Note;statement=map.Rows;statementScope=scope;StatementButton.Content="Bảng kê · 10 khóa…";SetControls();
+                SetControls();
             }
             vm.Notify();
             await Task.Delay(300);
@@ -107,7 +107,7 @@ public partial class MainWindow : Window
             using var f=File.Create(Path.Combine(home,"start.png"));png.Save(f);
             Application.Current.Shutdown(0);
         }catch(Exception ex){
-            File.WriteAllText(Path.Combine(home,"smoke-error.txt"),ex.GetType().Name+" "+ex.StackTrace);Application.Current.Shutdown(4);
+            File.WriteAllText(Path.Combine(home,"smoke-error.txt"),ex.ToString());Application.Current.Shutdown(4);
         }
     }
     void SelectScope(Scope s){
@@ -122,17 +122,17 @@ public partial class MainWindow : Window
         selecting=false;SetControls();
     }
     void ProfileSelected(object sender,SelectionChangedEventArgs e){
-        if(!selecting && Companies.SelectedItem is Scope s && Series!=null){ClearStatement();SelectScope(s);current=null;if(store!=null)LoadData();}
+        if(!selecting && Companies.SelectedItem is Scope s && Series!=null){ClearStatement();SelectScope(s);current=null;if(store!=null&&!smoke)LoadData();}
     }
     Scope ReadScope(){
-        if(From.SelectedDate==null||To.SelectedDate==null)throw new Stop("Chọn đủ hai ngày lập.");
+        if(From.SelectedDate==null||To.SelectedDate==null)throw new Stop("Chọn đủ hai ngày lọc.");
         string series=Series.Text.Trim().ToUpperInvariant();
         var s=new Scope(Companies.Text.Trim(),Tax.Text.Trim(),DateOnly.FromDateTime(From.SelectedDate.Value),
             DateOnly.FromDateTime(To.SelectedDate.Value),series=="TẤT CẢ"?"":series,Vendor,LocalFiles?"File":"Web",FormBox.Text.Trim(),Vendor=="VIETTEL"?PortalBox.Text.Trim():"");
         s.Validate();return s;
     }
-    void Persist(){
-        var tmp=Config+".part";File.WriteAllBytes(tmp,JsonSerializer.SerializeToUtf8Bytes(profiles));File.Move(tmp,Config,true);
+    void Persist(ProfileList? value=null){
+        var tmp=Config+".part";File.WriteAllBytes(tmp,JsonSerializer.SerializeToUtf8Bytes(value??profiles));File.Move(tmp,Config,true);
     }
     void Remember(Scope s){
         int pos=profiles.Items.FindIndex(x=>x.Provider==s.Provider);
@@ -140,68 +140,94 @@ public partial class MainWindow : Window
         profiles.Items.Insert(pos<0?profiles.Items.Count:pos,s);
         Persist();SelectScope(s);
     }
-    void SaveProfile(object sender,RoutedEventArgs e)=>Safe(()=>{Remember(ReadScope());vm.Message="Đã lưu hồ sơ trên máy.";});
+    void SaveProfile(object sender,RoutedEventArgs e)=>Safe(()=>{Remember(ReadScope());current=null;LoadData();vm.Message="Đã lưu hồ sơ trên máy.";});
     void Safe(Action action){
         if(vm.Busy)return;
         try{action();}catch(Exception ex){vm.Message=Workflow.Message(ex);}vm.Notify();
     }
-    void Folder(object sender,RoutedEventArgs e)=>Safe(()=>{
-        var dialog=new OpenFolderDialog{Title="Chọn nơi tạo thư mục MTL-Collector-Store"};
+    async void Folder(object sender,RoutedEventArgs e){
+        if(vm.Busy)return;
+        var dialog=new OpenFolderDialog{Title="Chọn thư mục cha hoặc kho MTL-Collector-Store có sẵn"};
         if(dialog.ShowDialog()!=true)return;
-        string parent=dialog.FolderName;
-        if(Path.GetFileName(parent)=="MTL-Collector-Store")parent=Path.GetDirectoryName(parent)!;
-        if(Path.GetFullPath(parent).Equals(Path.GetFullPath(profiles.Parent),StringComparison.OrdinalIgnoreCase)&&store!=null)return;
-        var next=new Store(parent);ClearStatement();store?.Dispose();store=next;current=null;profiles=profiles with{Parent=parent};
-        Persist();vm.PathLabel=next.Root;LoadData();vm.Message="Đã mở kho riêng. Dữ liệu kho cũ giữ nguyên.";
-    });
-    static string Time(string iso)=>DateTimeOffset.Parse(iso).ToLocalTime().ToString("dd/MM/yyyy HH:mm");
-    void LoadData(){
+        await Work(_=>SwitchStore(dialog.FolderName));
+    }
+    void DestinationLabel(){
+        vm.PathLabel=store?.Root??"";
+        var tax=Tax.Text.Trim();
+        var path=Path.Combine(vm.PathLabel,Vendor,Scope.ValidTax(tax)?tax:"[MST]","[năm]","[tháng]","XML");
+        XmlDestination.Text=store==null?"Chưa mở kho.":$"XML theo ngày lập sẽ lưu tại {path}";
+    }
+    async Task<string> SwitchStore(string selected){
+        var parent=Store.SelectedParent(selected);
+        if(store!=null&&Path.Combine(parent,Store.DirectoryName).Equals(DB.Root,StringComparison.OrdinalIgnoreCase))
+            return "Đang dùng kho này.";
+        var updated=profiles with{Parent=parent};
+        var next=await Task.Run(()=>new Store(parent));
+        // Keep the old DB and selection together if Windows cannot save the new path.
+        try{Persist(updated);}catch{next.Dispose();throw;}
+        var old=store;
+        store=next;profiles=updated;current=null;selectedBundle=null;
+        old?.Dispose();ClearStatement();ShowReport(null);DestinationLabel();
+        return "Đã chuyển kho. Các lượt tiếp theo chỉ lưu vào kho vừa chọn. Tệp và lịch sử kho cũ vẫn ở chỗ cũ.";
+    }
+    static string Time(string iso)=>iso==""?"—":DateTimeOffset.Parse(iso).ToOffset(TimeSpan.FromHours(7)).ToString("dd/MM/yyyy HH:mm:ss");
+    async Task LoadAsync(){
         if(store==null)return;
         var runs=DB.History();var stats=DB.Snapshots();
         Runs.ItemsSource=runs.Select(x=>new PastRow(x.Id,Time(x.Started),x.Scope,x.State,stats.GetValueOrDefault(x.Id))).ToArray();
-        Exports.ItemsSource=runs.SelectMany(r=>DB.Bundles(r.Id).Select(b=>new PackageRow(Time(b.Time),r.Scope.Provider+" · "+r.Scope.Tax,b.State,b.Count,b.Folder,b.Count==0?"Chưa có gói":Packages.Wait))).ToArray();
-        current??=runs.FirstOrDefault(x=>x.Scope.Tax==Tax.Text&&x.Scope.Provider==Vendor)?.Id;
-        var run=runs.FirstOrDefault(r=>r.Id==current);
-        all=run==null?[]:DB.PreviewRows(run);
-        vm.ExpectedLabel=run is {Complete:false}?"Khóa ghi nhận":"Danh sách kỳ vọng";
-        vm.Expected=all.Count;
-        vm.Got=$"{all.Count(x=>x.Status=="Đã tải")}  /  {all.Count(x=>x.Status=="Đã có")}";
-        var receipts=run==null?[]:DB.Receipts(run.Id);
-        vm.Dup=receipts.Count(x=>x.Reason=="Trùng SHA-256");
-        if(run!=null)all.AddRange(receipts.Where(x=>x.Key==""&&x.Reason!=""&&x.Reason!="Gói gốc có tệp kèm").Select(x=>new Entry(
-            new Row(run.Scope.Tax,"","","—",default),Store.IsExtra(x)?"Tệp kèm":"Cách ly",x.Reason,x.Hash)));
-        vm.Holds=$"{all.Count(x=>x.Status=="Thiếu")}  /  {all.Count(x=>!x.Ready && x.Status!="Thiếu" && x.Status!="Tệp kèm")}";
-        vm.Current=run==null?"Chưa chọn lần thu thập.":$"{run.Scope}  ·  {run.State}  ·  {run.Note}";
-        var symbol=Series.Text; Series.ItemsSource=new[]{"Tất cả"}.Concat(all.Select(x=>x.Symbol).Where(x=>x!="").Distinct()).ToList();Series.Text=symbol;
-        ApplyFilter();
+        Exports.ItemsSource=runs.SelectMany(r=>DB.Bundles(r.Id).Select(b=>new PackageRow(r.Id,b,Time(b.Time),r.Scope.Provider+" · "+r.Scope.Tax,b.State,b.Count,b.Folder,b.Count==0?"Chưa có gói":"Chưa xác nhận"))).ToArray();
+        var candidate=runs.FirstOrDefault(x=>x.Id==current);
+        if(candidate==null||candidate.Scope.Tax!=Tax.Text.Trim()||candidate.Scope.Provider!=Vendor)
+            candidate=runs.FirstOrDefault(x=>x.Scope.Tax==Tax.Text.Trim()&&x.Scope.Provider==Vendor);
+        current=candidate?.Id;
+        if(selectedBundle!=null&&DB.Bundles(current??"").All(b=>b.Folder!=selectedBundle.Folder))selectedBundle=null;
+        var a=candidate==null?null:await Task.Run(()=>DB.AuditRun(candidate,selectedBundle));
+        var symbol=Series.Text;Series.ItemsSource=new[]{"Tất cả"}.Concat(a?.Items.Select(x=>x.Row.Series).Distinct()??[]).ToList();Series.Text=symbol;
+        ShowReport(a);
     }
-    void ApplyFilter(){
-        if(Nav==null||FilterBox==null||Empty==null)return;
-        bool review=Nav.SelectedIndex==2;
-        vm.VisibleRows=all.Where(r=>(!review||!r.Ready)&&(FilterBox.SelectedIndex<=0||r.Status==FilterBox.SelectedItem?.ToString())).ToList();
-        Empty.Visibility=vm.VisibleRows.Count==0&&(Nav.SelectedIndex is 0 or 2)?Visibility.Visible:Visibility.Collapsed;
-        EmptyText.Text=all.Count==0?"Kết quả sẽ hiển thị tại đây sau khi lập danh sách.":"Không có mục khớp bộ lọc.";
-        vm.Notify();
+    async void LoadData(){
+        if(store==null||vm.Busy)return;
+        vm.Busy=true;vm.Notify();
+        try{await LoadAsync();}catch(Exception ex){ShowReport(null);vm.Message=Workflow.Message(ex);}
+        finally{vm.Busy=false;vm.Notify();if(closing)Close();}
     }
-    void FilterRows(object sender,SelectionChangedEventArgs e)=>ApplyFilter();
     void Navigate(object sender,SelectionChangedEventArgs e){
-        int i=Nav.SelectedIndex;if(i<0||Settings==null)return;
-        TitleText.Text=((ListBoxItem)Nav.SelectedItem).Content.ToString();
-        void Show(UIElement el,bool visible)=>el.Visibility=visible?Visibility.Visible:Visibility.Collapsed;
-        Show(Settings,i is 0 or 4);Show(OptionsBar,i==0);Show(Actions,i==0);Show(Tools,i is 0 or 2);
-        Show(Stats,i is 0 or 2);Show(Results,i is 0 or 2);Show(Past,i==1);Show(PackagesView,i==3);Show(Help,i==4);
-        ProgressArea.Margin=new Thickness(0,0,0,i is 0 or 2?0:14);
-        vm.Subtitle=new[]{"Tải XML từ phân hệ Phát hành hóa đơn","Chọn một lần thu thập để xem hoặc tiếp tục","Các ngoại lệ của lần đang chọn","Gói bán ra và bảng kê đã tạo trên máy","Hồ sơ doanh nghiệp và phiên trình duyệt"}[i];
-        FilterBox.SelectedIndex=0;ApplyFilter();
+        int i=Nav.SelectedIndex;if(i<0||Setup==null)return;
+        TitleText.Text=i switch {2=>"Gói nhập XML",3=>"Lịch sử thu thập",4=>"Hồ sơ và cấu hình",_=>"Thu thập hóa đơn bán ra"};
+        bool board=i is 0 or 1;
+        Stats.Visibility=TablePanel.Visibility=ViewXml.Visibility=ViewPackage.Visibility=V(board);
+        HistoryPanel.Visibility=V(i is 2 or 3);PackagesView.Visibility=V(i==2);Past.Visibility=V(i==3);
+        Setup.Visibility=V(i==4);Period.Visibility=V(board);
+        if(board)SetFilter(i);
+        if(!vm.Busy){vm.Message="";vm.Notify();}
     }
-    void ShowReason(object sender,SelectionChangedEventArgs e){
-        if(Results.SelectedItem is Entry item && item.Reason!="" && !vm.Busy){
-            vm.Message=item.Reason+(item.Related!=""?" · "+item.Related:"");vm.Notify();
-        }
+    void NewClick(object sender,RoutedEventArgs e){
+        Nav.SelectedIndex=4;Setup.ScrollToHome();TitleText.Text="Thu thập mới";
+        ProviderBox.Focus();
     }
+    void UpdateActivity(){
+        Activity.Visibility=V(vm.Message!="");
+        Alert.Text=vm.Message;
+        Pause.Visibility=V(vm.Busy&&running);CancelButton.Visibility=V(vm.Busy&&(running||syncing));
+        Dismiss.Visibility=V(!vm.Busy);
+    }
+    bool running;
+    void DismissClick(object sender,RoutedEventArgs e){vm.Message="";vm.Notify();}
+    void RefreshAudit(object sender,RoutedEventArgs e){vm.Message="";LoadData();}
+    void OptionChanged(object sender,RoutedEventArgs e){
+        if(StartButton==null)return;
+        bool list=ListOnly.IsChecked==true&&!LocalFiles;
+        StartButton.Content=list?"Lập danh sách":"Thu thập XML";
+        Force.IsEnabled=OnlyNew.IsEnabled=!list;
+    }
+    void CheckBundle(object sender,RoutedEventArgs e)=>Safe(()=>{
+        if(Exports.SelectedItem is not PackageRow row)throw new Stop("Chọn gói để đối chiếu.");
+        var r=DB.Get(row.Id);ClearStatement();SelectScope(r.Scope);current=r.Id;selectedBundle=row.Bundle;
+        Nav.SelectedIndex=0;LoadData();
+    });
     void PickRun(object sender,RoutedEventArgs e)=>Safe(()=>{
         if(Runs.SelectedItem is not PastRow past)throw new Stop("Chọn một lần thu thập.");
-        ClearStatement();SelectScope(past.Scope);current=past.Id;LoadData();Nav.SelectedIndex=0;
+        ClearStatement();SelectScope(past.Scope);current=past.Id;selectedBundle=null;Nav.SelectedIndex=0;LoadData();
         vm.Message="Đã mở lần "+past.Time+(LocalFiles?". Chọn Bổ sung XML / ZIP hoặc chuyển sang Đăng nhập Web.":". Tiếp tục sẽ lập lại danh sách và đối chiếu từng khóa.");
     });
     static void Explore(string path){
@@ -209,6 +235,20 @@ public partial class MainWindow : Window
         Process.Start(new ProcessStartInfo("explorer.exe"){UseShellExecute=true,ArgumentList={path}});
     }
     void OpenFolder(object sender,RoutedEventArgs e)=>Safe(()=>Explore(DB.Root));
+    string XmlFolder(){
+        // For several months open their common year, or the seller folder across years.
+        var folders=report?.Items.Where(i=>i.Entry.Path.EndsWith(".xml",StringComparison.OrdinalIgnoreCase))
+            .Select(i=>Path.GetDirectoryName(i.Entry.Path)!).Distinct(StringComparer.OrdinalIgnoreCase).ToList()??[];
+        if(folders.Count==0)throw new Stop("Lượt này chưa có XML trong kho đang chọn. Kiểm tra đường dẫn ở Thu thập mới.");
+        var common=folders[0];
+        while(!string.IsNullOrEmpty(common)){
+            if(folders.All(d=>d.Equals(common,StringComparison.OrdinalIgnoreCase)||
+                d.StartsWith(common+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase)))return DB.Full(common);
+            common=Path.GetDirectoryName(common);
+        }
+        return DB.Root;
+    }
+    void OpenXml(object sender,RoutedEventArgs e)=>Safe(()=>Explore(XmlFolder()));
     void OpenPackage(object sender,RoutedEventArgs e)=>Safe(()=>{
         if(Exports.SelectedItem is not PackageRow row)throw new Stop("Chọn gói cần mở.");
         Explore(DB.Full(row.Folder));
@@ -216,14 +256,14 @@ public partial class MainWindow : Window
     async Task Work(Func<CancellationToken,Task<string>> action,bool latest=false)
     {
         if(vm.Busy)return;
-        paused=false;using var control=new CancellationTokenSource();cancel=control;vm.Busy=true;vm.Message="Đang chuẩn bị…";vm.Notify();
+        running=latest;paused=false;using var control=new CancellationTokenSource();cancel=control;vm.Busy=true;vm.Message="Đang chuẩn bị…";vm.Notify();
         try{vm.Message=await action(control.Token);}
         catch(Exception ex){vm.Message=paused?"Đã tạm dừng. Nhấn Tiếp tục để kiểm tra lại danh sách.":Workflow.Message(ex);}
         finally{
-            cancel=null;vm.Busy=false;
-            try{if(latest && store!=null)current=DB.History().FirstOrDefault(x=>x.Scope.Tax==Tax.Text.Trim()&&x.Scope.Provider==Vendor)?.Id;LoadData();}
-            catch(Exception ex){vm.Message=Workflow.Message(ex);}
-            vm.Notify();if(closing)Close();
+            cancel=null;running=false;
+            try{if(latest && store!=null)current=DB.History().FirstOrDefault(x=>x.Scope.Tax==Tax.Text.Trim()&&x.Scope.Provider==Vendor)?.Id;if(latest)selectedBundle=null;await LoadAsync();}
+            catch(Exception ex){ShowReport(null);vm.Message=Workflow.Message(ex);}
+            vm.Busy=false;vm.Notify();if(closing)Close();
         }
     }
     async void Login(object sender,RoutedEventArgs e)=>await Work(async ct=>{
@@ -245,12 +285,39 @@ public partial class MainWindow : Window
     }
     void Start(object sender,RoutedEventArgs e)=>Collect(false);
     void Resume(object sender,RoutedEventArgs e)=>Collect(true);
-    async void Collect(bool resume)=>await Work(async ct=>{
+    void Retry(CheckedRow item){
+        if(report==null)return;
+        SelectScope(report.Run.Scope);
+        if(LocalFiles){ImportFiles(this,new());return;}
+        Collect(true,item.Row.Key);
+    }
+    async void Collect(bool resume,string? single=null)=>await Work(async ct=>{
+        if(resume&&report!=null){
+            ClearStatement();
+            var retry=report.Run.Scope;
+            if(retry.Mode=="File"&&!LocalFiles)retry=retry with {Mode="Web",Portal=PortalBox.Text.Trim()};
+            SelectScope(retry);ListOnly.IsChecked=report.Inventory;OnlyNew.IsChecked=report.Options.NewOnly;
+        }
         var s=ReadScope();var store=DB;var m=Browser;var prev=current;
         if(resume&&(prev==null||!store.Get(prev).Scope.SamePeriod(s)))throw new Stop("Mở đúng lần thu thập trong Lịch sử để tiếp tục.");
         Remember(s);
-        var opt=new Options(!resume&&ListOnly.IsChecked==true,!resume&&Force.IsChecked==true,OnlyNew.IsChecked==true);
-        var flow=new Workflow(store,m,msg=>Dispatcher.InvokeAsync(()=>{if(vm.Busy){vm.Message=s.Tax+" · "+msg;vm.Notify();}}));
+        var listOnly=ListOnly.IsChecked==true;
+        var opt=new Options(listOnly,!listOnly&&!resume&&Force.IsChecked==true,!listOnly&&OnlyNew.IsChecked==true,single);
+        Nav.SelectedIndex=0;ShowReport(null);
+        var live=new Dictionary<string,CheckedRow>();
+        var flow=new Workflow(store,m,msg=>Dispatcher.InvokeAsync(()=>{if(running){vm.Message=s.Tax+" · "+msg;vm.Notify();}}),
+            (r,entries,status)=>Dispatcher.InvokeAsync(()=>{
+                if(!running||entries.Length==0)return;
+                foreach(var row in entries){
+                    int position=live.GetValueOrDefault(row.Row.Key)?.Position??live.Count+1;
+                    string result=status!=""?status:row.Ready?"Đã xác minh":row.Status=="Thiếu"&&row.Hash==""?"Lỗi tải":"Cần kiểm tra";
+                    live[row.Row.Key]=new CheckedRow(row,position,result,"Chưa kiểm tra ZIP","","","",""){Facts=TaxFacts.Resolve(r,row,(null,0),row.Status=="Đã tải",r.Started)};
+                }
+                var active=live[entries[^1].Row.Key];
+                page=(active.Position-1)/size+1;
+                ShowReport(new Audit(r,live.Values.ToList(),[],[],opt,null,false,[],0,0,0,""));
+                if(Results.Items.OfType<DisplayRow>().FirstOrDefault(x=>x.Source==active) is DisplayRow display)Results.ScrollIntoView(display);
+            }));
         var run=await Task.Run(()=>flow.Collect(s,opt,resume?prev:null,ct));
         current=run.Id;
         var b=DB.Bundles(run.Id).FirstOrDefault();
@@ -270,6 +337,7 @@ public partial class MainWindow : Window
                     "Danh sách đã lưu",MessageBoxButton.YesNo,MessageBoxImage.Question)==MessageBoxResult.Yes)expected=old.ToArray();
             }
             Remember(s);
+            Nav.SelectedIndex=0;ShowReport(null);
             var run=await Task.Run(()=>db.Import(s,files,expected,only,ct));
             current=run.Id;
             return run.Note+" · "+db.Bundles(run.Id).First().State;
@@ -277,7 +345,7 @@ public partial class MainWindow : Window
     }
     async void Repack(object sender,RoutedEventArgs e)=>await Work(async ct=>{
         var id=current??throw new Stop("Chọn lần thu thập trong Lịch sử.");
-        var only=OnlyNew.IsChecked==true;
+        var only=sender is bool chosen?chosen:report?.Options.NewOnly??false;selectedBundle=null;
         await Task.Run(()=>Packages.Create(DB,id,only,ct));
         return DB.Bundles(id).First().State+". Mở mục Gói nhập để xem.";
     });

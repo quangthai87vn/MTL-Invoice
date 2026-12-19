@@ -6,7 +6,7 @@ using System.Threading.Channels;
 
 namespace Collector;
 
-public record Sheet(string Source,int Page,int Total,int Limit,List<Row> Rows,int Raw,string Fingerprint);
+public record Sheet(string Source,int Page,int Total,int Limit,List<Row> Rows,int Raw,string Fingerprint){public int Start {get;init;}}
 public record Arrival(byte[] Bytes,string[] Failed);
 public sealed class Transient : Exception;
 public sealed class Misa : IPublisher

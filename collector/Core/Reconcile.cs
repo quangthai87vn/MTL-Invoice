@@ -9,8 +9,8 @@ public sealed partial class Store
         var sources=Receipts(run.Id);
         bool Outside(Receipt r)=>r.Key=="" && r.Reason.StartsWith("Không khớp danh sách");
         return new(run.Complete?entries.Count:null,entries.Count(e=>e.Status=="Đã tải"),entries.Count(e=>e.Status=="Đã có"),
-            entries.Count(e=>e.Status=="Thiếu"),sources.Count(Outside),entries.Count(e=>e.Status=="Xung đột"),
-            entries.Count(e=>e.Status=="Cần kiểm tra")+sources.Count(r=>r.Key==""&&!Outside(r)&&!IsExtra(r)),
+            run.State=="Đã lập danh sách"?0:entries.Count(e=>e.Status=="Thiếu"&&e.Hash==""),sources.Count(Outside),entries.Count(e=>e.Status=="Xung đột"),
+            entries.Count(e=>e.Status=="Cần kiểm tra"||e.Status=="Thiếu"&&e.Hash!="")+sources.Count(r=>r.Key==""&&!Outside(r)&&!IsExtra(r)),
             sources.Count(r=>r.Reason=="Trùng SHA-256"),sources.Count(r=>IsExtra(r)&&r.Reason!="Gói gốc có tệp kèm"));
     }
     public Dictionary<string,Counts> Snapshots()=>Query("SELECT run,selection FROM batches WHERE state='SUMMARY'",

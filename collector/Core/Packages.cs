@@ -7,7 +7,7 @@ using System.Text.RegularExpressions;
 namespace Collector;
 
 public record Part(string Name,string Sha256,int Count,long Size);
-public record Detail(Row Invoice,string Status,string Reason,Money? Amounts,string Hash,string Package,string Related,string[]? Versions,string[]? Origins=null,string Kind="",string XmlNumber="");
+public record Detail(Row Invoice,string Status,string Reason,Money? Amounts,string Hash,string Package,string Related,string[]? Versions,string[]? Origins=null,string Kind="",string XmlNumber="",DateOnly? XmlDate=null);
 public record Manifest(string Format,string Run,Scope Scope,bool ListVerified,string Note,bool NewOnly,string Status,
     string Import,string Compatibility,List<Part> Parts,List<Detail> Details,List<Receipt> Exceptions,Counts? Counts=null,List<Comparison>? Comparison=null);
 public static class Packages
@@ -77,7 +77,7 @@ public static class Packages
         Emit(current);
         var details=entries.Select(e=>new Detail(e.Row,e.Status,e.Reason,e.Amounts,e.Hash,locations.GetValueOrDefault(e.Row.Key,""),
             e.Related,e.Status=="Xung đột"?db.Versions(run,e.Row.Key).ToArray():null,
-            e.Hash==""?null:db.Origins(run.Scope.Tax,e.Hash).ToArray(),e.Type,e.XmlNumber)).ToList();
+            e.Hash==""?null:db.Origins(run.Scope.Tax,e.Hash).ToArray(),e.Type,e.XmlNumber,e.XmlDate)).ToList();
         string state=chosen.Length==0?"Chưa đủ dữ liệu · không tạo ZIP":
             !run.Complete || entries.Any(e=>!e.Ready) || errors.Any(e=>e.Key=="" && !Store.IsExtra(e))?"Gói chưa đủ":
             onlyNew?"Đã tạo gói · chỉ XML mới":"Đã tạo gói";
@@ -99,6 +99,7 @@ public static class Packages
         var seen=new HashSet<string>();
         if(m.Format!="MTL-C4-1" || m.Parts.Count==0 || included.Count==0 ||
             !Directory.GetFiles(folder,"*.zip").Select(Path.GetFileName).ToHashSet().SetEquals(m.Parts.Select(x=>x.Name)) ||
+            m.Parts.Select(p=>p.Name).Distinct().Count()!=m.Parts.Count ||
             m.Details.Select(x=>x.Invoice.Key).Distinct().Count()!=m.Details.Count ||
             m.Details.Any(d=>!d.Invoice.Valid || !m.Scope.Includes(d.Invoice) ||
               (d.Package!="")!=(d.Status=="Đã tải" || (!m.NewOnly && d.Status=="Đã có"))))throw new Stop("Sai cấu trúc gói hoặc danh sách.");
@@ -118,8 +119,8 @@ public static class Packages
             for(int i=0;i<xml.Count;i++)
             {
                 var b=Reader.Parse(xml[i]); var r=b.Identity;string hash=Files.Sha(xml[i]);
-                if(!seen.Add(r.Key) || !m.Scope.Includes(r) || b.Reason!="" || z.Entries[i].FullName!=hash+".xml" ||
-                    !included.TryGetValue(r.Key,out var d) || d.Invoice.Date!=r.Date || !string.IsNullOrEmpty(d.XmlNumber)&&d.XmlNumber!=r.Number || d.Hash!=hash || d.Package!=part.Name ||
+                if(!seen.Add(r.Key) || b.Reason!="" || z.Entries[i].FullName!=hash+".xml" ||
+                    !included.TryGetValue(r.Key,out var d) || !d.Invoice.DateMatches(r) || d.Invoice.Publication && (m.Scope.Provider!="VIETTEL" || d.XmlDate!=r.Date) || d.XmlDate!=null&&d.XmlDate!=r.Date || !string.IsNullOrEmpty(d.Invoice.Web?.Warning) || !string.IsNullOrEmpty(d.XmlNumber)&&d.XmlNumber!=r.Number || d.Hash!=hash || d.Package!=part.Name ||
                     Store.Compare(d.Invoice.Listed,b.Amounts)!="" || d.Invoice.Hold!="" || d.Reason!="" || d.Amounts!=b.Amounts) throw new Stop("XML sai khóa, sai kỳ, trùng hoặc khác bảng kê.");
             }
         }
