@@ -1,8 +1,10 @@
-# Hướng dẫn vận hành MTL Invoice 1.5
+# MTL Invoice 1.5 trên Windows · Nhận hóa đơn mua vào từ email
 
 [Trang chính](../README.md) · [Đối chiếu Excel](EXCEL.md) · [Biên dịch chương trình](PHAT-TRIEN.md)
 
-Tài liệu dành cho người xử lý hóa đơn đầu vào và người phụ trách máy tính kế toán. Các địa chỉ, số tiền và thư trong ảnh đều là dữ liệu minh họa.
+Hướng dẫn này dành cho **MTLInvoice.exe** trên máy có Thunderbird. Ứng dụng đọc thư đã đồng bộ xuống máy và lập báo cáo theo từng hộp thư nhận. Các địa chỉ, số tiền và thư trong ảnh đều là dữ liệu minh họa.
+
+Nếu bạn muốn máy chủ tự quét IMAP ngay cả khi máy kế toán đã tắt, xem [MTL Invoice Web trên Docker](WEB.md). Nếu cần lấy hóa đơn bán ra từ tài khoản phát hành Viettel hoặc MISA, xem [MTL Invoice Collector C5](../collector/C5.md).
 
 [Chuẩn bị](#truoc-khi-quet) · [Quét thư](#quet-thu) · [Xem theo hộp thư](#theo-hop-thu) · [Xuất báo cáo](#bao-cao) · [Sao lưu](#sao-luu) · [Xử lý sự cố](#su-co)
 
