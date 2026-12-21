@@ -17,7 +17,11 @@ public record Entry(Row Row,string Status,string Reason="",string Hash="",string
     public string Type {get;init;}="";
     public string Buyer {get;init;}="";
     public string BuyerTax {get;init;}="";
-    public string Issue=>Row.Status==""?"Chưa xác định":Row.Status;
+    // Derived from the verified XML and same-run cross-reference, never used to relax ZIP eligibility.
+    [System.Text.Json.Serialization.JsonIgnore] internal bool ReplacementCandidate {get;init;}
+    [System.Text.Json.Serialization.JsonIgnore] public bool ImportOnly {get;init;}
+    [System.Text.Json.Serialization.JsonIgnore] public bool Replaced {get;init;}
+    public string Issue=>Replaced?"Bị thay thế":Row.Status==""?"Chưa xác định":Row.Status;
     public string TaxReply=>Row.Authority==""?"Chưa xác định":Row.Authority;
     public string XmlNumber {get;init;}="";
     public string Number=>XmlNumber==""?Row.Number:XmlNumber;
@@ -255,10 +259,17 @@ public sealed partial class Store : IDisposable
         var rows=(input??Rows(run.Id)).ToList();
         var provenance=Seen(run.Scope);
         var index=Docs(run.Scope.Tax).Where(x=>x.Key!="").ToLookup(x=>x.Key);
+        // An API row needs an exact file binding for this run. A key in another run
+        // cannot satisfy a failed download, refresh, or skipped calendar interval.
+        var bound=run.Scope.Mode=="Api"?Query("SELECT k,xml FROM api_files WHERE run=$0 AND xml<>''",
+            r=>(Key:r.GetString(0),Hash:r.GetString(1)),run.Id).ToDictionary(x=>x.Key,x=>x.Hash):null;
+        var gaps=bound==null?[]:ApiGaps(run.Id);
         var failed=auditRefresh?Receipts(run.Id).Where(x=>x.Reason=="Chưa kiểm tra lại được phiên bản.").Select(x=>x.Key).ToHashSet():[];
         return rows.Select(r=>{
             ct.ThrowIfCancellationRequested();
             var versions=index[r.Key].ToArray();
+            if(bound!=null&&(!bound.TryGetValue(r.Key,out var expected)||!versions.Any(v=>v.Hash==expected)))
+                return new Entry(r,"Thiếu","Chưa xác minh XML cho lượt API này.");
             if(versions.Length==0 || !versions.Any(v=>provenance.ContainsKey(v.Hash)))return new Entry(r,"Thiếu","Chưa nhận được XML đúng khóa.");
             if(versions.Length>1)return new Entry(r,"Xung đột",$"{versions.Length} bản khác SHA-256, giữ toàn bộ để kiểm tra.");
             var v=versions[0];
@@ -270,6 +281,7 @@ public sealed partial class Store : IDisposable
             }catch(Exception ex)when(ex is IOException or Stop or UnauthorizedAccessException){
                 return new Entry(r,ex is Stop?"Cần kiểm tra":"Thiếu",ex is Stop?ex.Message:"Tệp mất hoặc không đọc được.",v.Hash,v.Rel);
             }
+            if(gaps.Any(g=>g.Contains(b.Identity.Date)))return new Entry(r,"Thiếu","Ngày lập XML thuộc khoảng chưa xác nhận.");
             if(!r.Valid || !run.Scope.Includes(r) || b.Identity.Key!=r.Key || (r.Publication && run.Scope.Provider!="VIETTEL"))
                 return new Entry(r,"Cần kiểm tra","Sai khóa XML hoặc ngoài phạm vi.",v.Hash,v.Rel);
             var changed=provenance[v.Hash] is Row last && last.Source==r.Source &&
@@ -281,7 +293,10 @@ public sealed partial class Store : IDisposable
             if(r.Web?.Warning is {Length:>0} warn)why=(why+" "+warn).Trim();
             var delta=Compare(r.Listed,b.Amounts);
             if(delta!="")why=(why+" "+delta).Trim();
-            return new Entry(r,why!=""?"Cần kiểm tra":v.First==run.Id?"Đã tải":"Đã có",why,v.Hash,v.Rel,b.Amounts,b.Related){Type=b.Kind,XmlNumber=b.Identity.Number,Reference=b.Reference,XmlDate=b.Identity.Date,Preview=preview,Buyer=preview.Name,BuyerTax=preview.BuyerTax};
+            return new Entry(r,why!=""?"Cần kiểm tra":v.First==run.Id?"Đã tải":"Đã có",why,v.Hash,v.Rel,b.Amounts,b.Related){
+                ReplacementCandidate=bound!=null&&r.Status=="Hóa đơn thay thế"&&r.Hold!=""&&why==r.Hold&&
+                    b.Reference!=null&&b.Reason==Reader.RelatedDocument&&delta==""&&!failed.Contains(r.Key),
+                Type=b.Kind,XmlNumber=b.Identity.Number,Reference=b.Reference,XmlDate=b.Identity.Date,Preview=preview,Buyer=preview.Name,BuyerTax=preview.BuyerTax};
         }).ToList();
     }
     public List<string> Versions(Run run,string key)=>Query("SELECT hash FROM docs WHERE tax=$0 AND k=$1 ORDER BY hash",r=>r.GetString(0),run.Scope.Tax,key);

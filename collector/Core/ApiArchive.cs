@@ -40,6 +40,8 @@ public sealed record ApiCompany(string Name,string Tax,string User,string Folder
 
 public record ApiSettings(int InvoiceType=0,int Adjustment=1)
 {
+    public const string MatchedState="Đã đối soát hóa đơn có số";
+    public static bool HasGaps(string? state)=>state is PartialState or MatchedState;
     public const string PartialState="Chưa đủ kỳ";
 }
 public sealed partial class Store
@@ -51,6 +53,7 @@ public sealed partial class Store
             throw new Stop("Kho không khớp công ty API. Hãy chọn thư mục riêng.");
         Exec("""
         CREATE TABLE IF NOT EXISTS api_runs(run TEXT PRIMARY KEY,invoice_type INTEGER,adjustment INTEGER);
+        CREATE TABLE IF NOT EXISTS api_exclusions(run TEXT PRIMARY KEY,periods TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS api_files(run TEXT,k TEXT,signature TEXT,xml TEXT DEFAULT '',pdf TEXT DEFAULT '',PRIMARY KEY(run,k));
         CREATE TABLE IF NOT EXISTS api_export(run TEXT PRIMARY KEY,original INTEGER);
         CREATE TABLE IF NOT EXISTS api_filenames(k TEXT,hash TEXT,name TEXT,PRIMARY KEY(k,hash));
@@ -83,7 +86,17 @@ public sealed partial class Store
     public ApiSettings ApiFilter(string id)=>Query("SELECT invoice_type,adjustment FROM api_runs WHERE run=$0",
         r=>new ApiSettings(r.GetInt32(0),r.GetInt32(1)),id).SingleOrDefault()??new();
 
-    internal void BeginApi(Run run,ApiSettings settings,bool refresh,IEnumerable<Row> rows){
+    internal ApiPeriod[] ApiGaps(string id){
+        // Read-only verification of pre-r5.3 stores must not create tables.
+        if(Query("SELECT 1 FROM sqlite_master WHERE type='table' AND name='api_exclusions'",r=>1).Count==0)return [];
+        var json=Query("SELECT periods FROM api_exclusions WHERE run=$0",r=>r.GetString(0),id).SingleOrDefault();
+        return json==null?[]:JsonSerializer.Deserialize<ApiPeriod[]>(json)??throw new Stop("Không đọc được các khoảng chưa xác nhận.");
+    }
+    internal void BeginApi(Run run,ApiSettings settings,bool refresh,IEnumerable<Row> rows,ApiSample sample){
+        if(sample.Incomplete){
+            Exec("INSERT INTO api_exclusions VALUES($0,$1)",run.Id,Json(sample.Gaps));
+            State(run.Id,ApiSettings.PartialState,sample.Note);
+        }
         RecordOptions(run.Id,new Options(Refresh:refresh));
         Exec("INSERT INTO api_runs VALUES($0,$1,$2)",run.Id,settings.InvoiceType,settings.Adjustment);
         Expect(run.Id,rows);
@@ -117,9 +130,11 @@ public sealed partial class Store
             else{
                 var bill=Reader.Parse(data);
                 if(bill.Identity.Key!=row.Key||!run.Scope.Includes(bill.Identity))return null;
+                if(ApiGaps(run.Id).Any(g=>g.Contains(bill.Identity.Date)))
+                    throw new ApiProblem("Ngày lập XML có sẵn thuộc khoảng chưa xác nhận. Không dùng cặp.",skipPair:true);
             }
             return data;
-        }catch(Exception ex) when(ex is Stop or IOException or UnauthorizedAccessException or ApiProblem){return null;}
+        }catch(Exception ex) when(ex is Stop or IOException or UnauthorizedAccessException or ApiProblem {SkipPair:false}){return null;}
     }
     internal string SaveApiFile(Run run,Row row,bool pdf,byte[] data){
         string hash=Files.Sha(data),rel;
@@ -134,6 +149,7 @@ public sealed partial class Store
         }else{
             var bill=Reader.Parse(data);
             if(bill.Identity.Key!=row.Key||!run.Scope.Includes(bill.Identity))throw new Stop("XML khác khóa hoặc ngoài kỳ.");
+            if(ApiGaps(run.Id).Any(g=>g.Contains(bill.Identity.Date)))throw new Stop("Ngày lập XML thuộc khoảng chưa xác nhận.");
             row=row with{Date=bill.Identity.Date};
             Exec("UPDATE wanted SET rowdata=$2 WHERE run=$0 AND k=$1",run.Id,row.Key,Json(row));
             Save(run,data,bill,row,bill.Reason,0);
@@ -158,7 +174,8 @@ internal sealed class ApiArchive(Store db,ApiCompany company,ApiSettings filters
     internal ApiSettings Filters=>filters;
     internal bool Refresh=>refresh;
     internal bool Retrying=>retry!=null;
-    internal bool AllowPartial=>retry==null||onlyKey==null&&db.Get(retry).State==ApiSettings.PartialState;
+    internal bool PreserveGap=>onlyKey!=null&&ApiSettings.HasGaps(Run?.State);
+    internal bool AllowPartial {get;}=onlyKey==null&&(retry==null||ApiSettings.HasGaps(db.Get(retry).State));
     internal Row[] Expected {get;private set;}=[];
     internal void Start(ApiSample sample,DateOnly from,DateOnly to){
         var previous=retry==null?null:db.Get(retry);
@@ -167,15 +184,17 @@ internal sealed class ApiArchive(Store db,ApiCompany company,ApiSettings filters
                 throw new Stop("Khác hồ sơ, kỳ hoặc bộ lọc của lượt tải.");
             // Recheck the original scope in a fresh run when its list had gaps.
             // Newly discovered keys must not be filtered out by the old wanted set.
-            if(onlyKey==null&&previous.State==ApiSettings.PartialState)retry=null;
+            if(onlyKey==null&&ApiSettings.HasGaps(previous.State))retry=null;
         }
         if(previous!=null&&retry!=null){
+            if(ApiSettings.HasGaps(previous.State)&&db.ApiGaps(retry).Length==0)
+                throw new Stop("Lượt cũ thiếu thông tin khoảng ngày. Chọn Tra lại cả kỳ để đối chiếu.");
             var wanted=db.Rows(retry).ToDictionary(r=>r.Key);
             int fullCount=sample.Items.Count;
-            if((onlyKey==null||previous.State==ApiSettings.PartialState)&&fullCount!=wanted.Count)throw new Stop("Số hóa đơn nguồn đã thay đổi. Hãy tải một lượt mới.");
+            if((onlyKey==null||ApiSettings.HasGaps(previous.State))&&fullCount!=wanted.Count)throw new Stop("Số hóa đơn nguồn đã thay đổi. Hãy tải một lượt mới.");
             // A single-file retry cannot certify a previous gap just because
             // the count matches. Verify the entire set before narrowing to one key.
-            if(previous.State==ApiSettings.PartialState&&sample.Items.Any(i=>!wanted.ContainsKey(i.Id.Key)))
+            if(ApiSettings.HasGaps(previous.State)&&sample.Items.Any(i=>!wanted.ContainsKey(i.Id.Key)))
                 throw new Stop("Danh sách đã thay đổi. Chọn Tra lại cả kỳ để đối chiếu.");
             sample.Items.RemoveAll(i=>!wanted.ContainsKey(i.Id.Key)||onlyKey!=null&&i.Id.Key!=onlyKey);
             if(sample.Items.Count!=(onlyKey==null?wanted.Count:1))
@@ -196,24 +215,35 @@ internal sealed class ApiArchive(Store db,ApiCompany company,ApiSettings filters
                 "9"=>"Điều chỉnh tiền","11"=>"Chiết khấu thương mại",_=>"Chưa xác định"};
             return item.Id with {Source="api",Date=default,Status=kind,
                 Listed=new(item.Currency,item.Net,item.Vat,item.Total,-1),
-                Web=new(false,0,index+1,item.InvoiceNo,item.TemplateCode,item.Issued?.ToString("dd/MM/yyyy",System.Globalization.CultureInfo.InvariantCulture)??"",item.Buyer,item.BuyerTax,"","","","","","","",kind=="Xóa bỏ"?"Hóa đơn xóa bỏ cần kiểm tra.":"")};
+                Web=new(false,0,index+1,item.InvoiceNo,item.TemplateCode,item.Issued?.ToString("dd/MM/yyyy",System.Globalization.CultureInfo.InvariantCulture)??"",item.Buyer,item.BuyerTax,"","","","","","","",kind=="Xóa bỏ"?"Hóa đơn xóa bỏ cần kiểm tra.":""){IssueTime=item.IssueTime}};
         }).ToArray();
-        db.BeginApi(Run,filters,refresh,Expected);
+        db.BeginApi(Run,filters,refresh,Expected,sample);
         db.ExportRule(Run.Id,company.OriginalNames);
     }
     internal void Finish(ApiSample sample,ApiProbeRow[] rows,CancellationToken ct){
         if(retry!=null){
             var all=db.Check(Run!,ct:ct);
             int count=all.Count(e=>e.Verified&&db.ApiPdf(Run!,e.Row.Key)!=null);
-            bool complete=sample.Source>=all.Count&&all.Count>0&&sample.Skipped==all.Count-rows.Length;
-            db.State(retry,count<all.Count||!complete?"Cần kiểm tra":"Hoàn tất",$"{count}/{all.Count} đủ cặp XML và PDF · Tải bù · "+sample.Note,complete);
+            bool complete=sample.Source==all.Count&&all.Count>0&&sample.Skipped==0&&!sample.Incomplete;
+            // Never replace the original gap note or certify the run during a one-file repair.
+            if(!PreserveGap)db.State(retry,count<all.Count||!complete?"Cần kiểm tra":"Hoàn tất",$"{count}/{all.Count} đủ cặp XML và PDF · Tải bù · "+sample.Note,complete);
             if(all.Any(e=>e.Ready))Packages.Create(db,retry,false,ct);
             return;
         }
         int pairs=rows.Count(r=>r.HasXml&&r.HasPdf);
-        string note=$"{sample.Note} · {pairs}/{rows.Length} đủ cặp XML và PDF · Loại {(filters.InvoiceType==0?"tất cả":filters.InvoiceType)} · Nhóm {filters.Adjustment}";
+        if(sample.MatchedNumbered){
+            // File identity and date must agree with the independent list before publishing a match.
+            var byKey=sample.Items.ToDictionary(i=>i.Id.Key);
+            var entries=db.Check(Run!,ct:ct);
+            sample.MatchedNumbered=pairs==byKey.Count&&entries.Count==byKey.Count&&entries.All(e=>
+                e.Verified&&byKey.TryGetValue(e.Row.Key,out var listed)&&listed.Issued==e.XmlDate&&
+                e.Amounts!=null&&e.Amounts.Paid==listed.Total&&e.Amounts.Currency==listed.Currency&&
+                Store.Compare(e.Row.Listed,e.Amounts)==""&&db.ApiPdf(Run!,e.Row.Key)!=null);
+        }
+        string note=$"{sample.Note} · {sample.Source-sample.Skipped}/{sample.Source} dòng hợp lệ · {pairs}/{rows.Length} đủ cặp XML và PDF · Loại {(filters.InvoiceType==0?"tất cả":filters.InvoiceType)} · Nhóm {(filters.Adjustment==0?"tất cả":filters.Adjustment)}";
         bool listed=!sample.Incomplete&&sample.Skipped==0;
-        db.State(Run!.Id,sample.Incomplete?ApiSettings.PartialState:!listed||pairs<rows.Length?"Cần kiểm tra":"Hoàn tất",note,listed);
+        // Keep Complete=false and the monthly exclusions for package and retry safety.
+        db.State(Run!.Id,sample.MatchedNumbered?ApiSettings.MatchedState:sample.Incomplete?ApiSettings.PartialState:!listed||pairs<rows.Length?"Cần kiểm tra":"Hoàn tất",note,listed);
         if(rows.Any(r=>r.HasXml))Packages.Create(db,Run.Id,false,ct);
     }
 }

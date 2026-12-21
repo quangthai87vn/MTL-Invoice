@@ -36,6 +36,7 @@ public partial class MainWindow
     static readonly string[] FieldNames=["Gửi CQT","Mã CQT","Kê khai thuế","Chuyển đổi"];
     void FactStats(object sender,RoutedEventArgs e){
         if(report is not Audit a||vm.Busy)return;
+        if(a.Run.Scope.Mode=="Api"){SetFilter(24);return;}
         Pane("Bằng chứng trạng thái",a.Run.Scope.ToString());
         Note("Đếm các trường có bằng chứng hiện tại. Dữ liệu cũ và nhãn chưa xác định được tách riêng.");
         for(int j=0;j<4;j++){
@@ -70,6 +71,7 @@ public partial class MainWindow
     async void SyncTaxClick(object sender,RoutedEventArgs e){
         if(report is not Audit a||vm.Busy)return;
         var scope=a.Run.Scope;
+        if(scope.Mode=="Api")scope=scope with{Portal="https://vinvoice.viettel.vn/"};
         if(scope.Portal=="")scope=scope with{Portal=profiles.Items.FirstOrDefault(p=>p.Tax==scope.Tax&&p.Provider=="VIETTEL")?.Portal??""};
         if(browser is not Viettel v){
             Pane("Đồng bộ trạng thái Viettel",a.Run.Scope.ToString());
@@ -92,14 +94,15 @@ public partial class MainWindow
                     catch(OperationCanceledException){throw new Stop("Đã hủy đồng bộ. Giữ nguyên kết quả trước.");}
                     catch{
                         var t=DateTimeOffset.UtcNow.ToString("O");
-                        DB.SaveObservations(a,a.Items.ToDictionary(x=>x.Row.Key,x=>WebReading.Failed(t,"READ_ERROR")),t);
+                        if(scope.Mode!="Api")DB.SaveObservations(a,a.Items.ToDictionary(x=>x.Row.Key,x=>WebReading.Failed(t,"READ_ERROR")),t);
                         throw;
                     }
                     ct.ThrowIfCancellationRequested();
+                    if(scope.Mode=="Api"&&read.Rows.Count==0)throw new Stop("Không có dòng Web khớp khóa, mẫu và ngày phát hành API. Giữ nguyên dữ liệu cũ.");
                     DB.SaveObservations(a,read.Rows,read.At);
                     return read;
                 });
-                return $"Đã đồng bộ {result.Rows.Count}/{a.Items.Count} khóa · {result.Pages} trang · {result.Extra} khóa ngoài danh sách · {result.Absent} vắng trên web. Xem Thiếu trạng thái.";
+                return $"Đã đồng bộ {result.Rows.Count}/{a.Items.Count} khóa · {result.Pages} trang · {result.Extra} khóa ngoài danh sách · {result.Absent} chưa đối chiếu được. Xem Thiếu trạng thái.";
             });
         }finally{syncing=false;vm.Notify();}
     }
@@ -109,7 +112,13 @@ public partial class MainWindow
         if(f.Mismatch)Note("Mã không khớp. Giữ cả hai nguồn để kiểm tra.",true);
         for(int j=0;j<4;j++){
             var x=f.All[j];
+            if(j==1&&item.MissingXmlCode){
+                Line(FieldNames[j],"XML không có thẻ MCCQT");
+                Note("Tệp đã lưu không có mã CQT để đối chiếu. Kiểm tra mục Mã CQT trên S-Invoice khi cần.");
+                continue;
+            }
             Line(FieldNames[j],x.Label);
+            if(x.Unavailable)continue;
             Note(x.Info+(x.Raw!=""&&j!=1&&x.Raw!=x.Value?"\nNhãn gốc · "+x.Raw:""),x.Missing);
             if(j==1){
                 if(f.RemoteEvidence.Tried!="")Note("Trên web · "+f.RemoteEvidence.Info,f.RemoteEvidence.Stale);
@@ -122,7 +131,9 @@ public partial class MainWindow
                 }
             }
         }
-        Note("Dấu kê khai trên S-Invoice không xác nhận việc nộp tờ khai. Chuyển đổi là lập bản giấy.");
+        if(f.All.Any(x=>x.Unavailable))
+            Note("Xem trên S-Invoice để kiểm tra các trạng thái chưa có dữ liệu API.");
+        else Note("Dấu kê khai trên S-Invoice không xác nhận việc nộp tờ khai. Chuyển đổi là lập bản giấy.");
         if(f.History>0){
             var history=DB.ObservationHistory(report!.Run.Id,item.Row.Key);
             var detail=new Expander{Header="Lịch sử quan sát · "+f.History,Content=Label(string.Join("\n\n",history)),Margin=new(0,10,0,4)};

@@ -52,6 +52,7 @@ public sealed partial class Store
         if(run.Scope.Mode!="Api"||company.Tax!=run.Scope.Tax||!Root.Equals(company.Root,StringComparison.OrdinalIgnoreCase))
             throw new Stop("Chọn đúng hồ sơ của kho API.");
         bool original=OriginalRule(id);
+        bool partial=ApiGaps(id).Length>0;
         int written=0,existing=0,fallback=0,versions=0,errors=0;
         var hashes=Query("SELECT k,xml,pdf FROM api_files WHERE run=$0",r=>(Key:r.GetString(0),Xml:r.GetString(1),Pdf:r.GetString(2)),id).ToDictionary(t=>t.Key);
         foreach(var row in Rows(id)){
@@ -59,7 +60,7 @@ public sealed partial class Store
             if(onlyKey!=null&&row.Key!=onlyKey||!row.Valid||!hashes.TryGetValue(row.Key,out var files))continue;
             try{
                 byte[]? xml=CachedApiFile(run,row,files.Xml,false),pdf=CachedApiFile(run,row,files.Pdf,true);
-                if(xml==null&&pdf==null)continue;
+                if(xml==null&&(partial||pdf==null))continue;
                 var identity=xml==null?row:Reader.Parse(xml).Identity;
                 if(identity.Date==default){
                     if(!DateOnly.TryParseExact(row.Web?.Clock,"dd/MM/yyyy",System.Globalization.CultureInfo.InvariantCulture,System.Globalization.DateTimeStyles.None,out var day)){

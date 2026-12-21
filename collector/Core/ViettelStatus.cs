@@ -135,10 +135,25 @@ public sealed partial class Viettel
             await watcher.DisposeAsync();
         }
     }
+    static bool CompatibleAmounts(Money? known,Money? read)=>
+        known==null||read==null||
+        ((known.Currency==""||read.Currency==""||known.Currency==read.Currency)&&
+         (known.Net==null||read.Net==null||known.Net==read.Net)&&
+         (known.Vat==null||read.Vat==null||known.Vat==read.Vat)&&
+         (known.Paid==null||read.Paid==null||known.Paid==read.Paid));
+
     public async Task<StatusRead> ReadStatuses(Audit audit,Action<string>? log,CancellationToken ct){
         Scope s=audit.Run.Scope;
-        if(s.Mode!="Web"||s.Provider!="VIETTEL"||!audit.Issued||audit.Items.Count==0)
+        bool api=s.Mode=="Api";
+        if(s.Provider!="VIETTEL"||audit.Items.Count==0||!api&&(s.Mode!="Web"||!audit.Issued))
             throw new Stop("Chọn lượt Viettel theo ngày phát hành trong Lịch sử.");
+        if(api){
+            if(audit.Items.Any(i=>i.Row.Source!="api"||!i.Row.Valid||i.Row.Tax!=s.Tax))
+                throw new Stop("Dữ liệu API không khớp đơn vị đã chọn.");
+            var days=audit.Items.Select(i=>i.PublicationDay).OfType<DateOnly>().ToArray();
+            if(days.Length==0)throw new Stop("Danh sách API chưa có ngày phát hành để đối chiếu.");
+            s=s with{From=days.Min(),To=days.Max(),Mode="Web",Form="",Series=""};
+        }
         await WaitForSeller(s,true,ct);
         if(!await Read<bool>("compact")||await Read<bool>("dialog"))throw new Stop("Mở Hóa đơn đã phát hành, đóng các hộp thoại.");
         ByPublication=true;
@@ -171,9 +186,15 @@ public sealed partial class Viettel
                     ct.ThrowIfCancellationRequested();
                     if(!seen.Add(row.Key))throw new Stop("Lặp khóa khi kiểm tra Viettel.");
                     if(filter==null)found.Add(row.Key);
-                    if(!expected.TryGetValue(row.Key,out var known)||known.Row.Date!=row.Date)continue;
+                    if(!expected.TryGetValue(row.Key,out var known))continue;
+                    if(api){
+                        if(known.PublicationDay!=row.Date||known.Row.Web?.RawForm!=row.Web?.RawForm)continue;
+                        if(!CompatibleAmounts(known.Row.Listed??known.Entry.Amounts,row.Listed))continue;
+                    }else if(known.Row.Date!=row.Date)continue;
                     if(filter==null){
                         var fact=await ObserveRow(s,row,table.Map[row.Key].item,stamp,true,ct);
+                        if(api&&row.Web is {} fields)
+                            fact=fact with{Portal=new(row.Status,fields.Clock,fields.Report,fields.Agreement,stamp)};
                         results.Add(row.Key,fact);
                     }else if(results.TryGetValue(row.Key,out var old)&&(old.Sent.Missing||old.Sent.Source=="Bộ lọc Viettel")){
                         var hit=TaxFacts.Read(0,filter,"Bộ lọc Viettel",stamp);
@@ -213,7 +234,7 @@ public sealed partial class Viettel
                 }
             }
             ct.ThrowIfCancellationRequested();
-            return new(results,pages,found.Except(expected.Keys).Count(),expected.Keys.Except(found).Count(),stamp);
+            return new(results,pages,found.Except(expected.Keys).Count(),expected.Count-results.Count,stamp);
         }finally{
             try{
                 if(blocked==0&&!Page.IsClosed){

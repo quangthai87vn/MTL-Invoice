@@ -9,18 +9,21 @@ namespace Collector;
 public record FieldFact(string Value="",string Raw="",string Source="",string At="",string Tried="",string Reason="NEVER")
 {
     public bool Stale=>At!=""&&At!=Tried;
+    public bool Unavailable=>Reason=="API_UNAVAILABLE";
     public bool Missing=>Value==""||Stale||Reason is "AMBIGUOUS" or "UNMAPPED";
     public string Label=>Value!=""?Value:Reason switch{
-        "NEVER"=>"Chưa đồng bộ","AMBIGUOUS"=>"Mâu thuẫn","NO_MCCQT" or "INVALID_MCCQT"=>"Chưa đọc được mã",
+        "API_UNAVAILABLE"=>"Chưa có dữ liệu API","NEVER"=>"Chưa đồng bộ","AMBIGUOUS"=>"Mâu thuẫn","NO_MCCQT" or "INVALID_MCCQT"=>"Chưa đọc được mã",
         "READ_ERROR"=>"Đọc lỗi",_=>"Chưa đọc"};
     public static string Local(string s)=>DateTimeOffset.TryParse(s,out var d)?d.ToOffset(TimeSpan.FromHours(7)).ToString("dd/MM/yyyy HH:mm:ss"):"—";
-    public string Info=>$"{Label} · {(Stale?"Dữ liệu cũ · ":"")}{Source} · {Local(At)}\nLần thử {Local(Tried)} · {Reason}";
+    public string Info=>Unavailable?"Nguồn API chưa cung cấp bằng chứng cho trường này.":$"{Label} · {(Stale?"Dữ liệu cũ · ":"")}{Source} · {Local(At)}\nLần thử {Local(Tried)} · {Reason}";
     public FieldFact Keep(FieldFact? old)=>(Value==""||Reason=="UNMAPPED")&&old?.Value.Length>0?
         old with{Tried=Tried,Reason=Reason}:this;
 }
+public record PortalObservation(string Status,string Clock,string Report,string Agreement,string At);
 public record WebReading(FieldFact Sent,FieldFact Code,FieldFact Declared,FieldFact Converted)
 {
-    public WebReading Keep(WebReading? old)=>new(Sent.Keep(old?.Sent),Code.Keep(old?.Code),Declared.Keep(old?.Declared),Converted.Keep(old?.Converted));
+    public PortalObservation? Portal {get;init;}
+    public WebReading Keep(WebReading? old)=>new(Sent.Keep(old?.Sent),Code.Keep(old?.Code),Declared.Keep(old?.Declared),Converted.Keep(old?.Converted)){Portal=Portal};
     public static WebReading Failed(string time,string why){
         var none=new FieldFact(Source:"Viettel",Tried:time,Reason:why);return new(none,none,none,none);
     }
@@ -31,12 +34,12 @@ public record TaxFacts(FieldFact Sent,FieldFact Code,FieldFact Declared,FieldFac
 {
     public static TaxFacts Empty=>new(new(),new(),new(),new(),"","",false,false,0);
     public FieldFact[] All=>[Sent,Code,Declared,Converted];
-    public bool Incomplete=>All.Any(f=>f.Missing);
+    public bool Incomplete=>All.Any(f=>f.Missing&&!f.Unavailable);
     public bool Mismatch=>Code.Value=="Mã không khớp";
     public string Trace=>string.Join(" | ",All.Select(f=>$"{f.Source} {f.At} {f.Tried} {f.Reason}"));
     public static bool IsCode(string text)=>Regex.IsMatch(text,@"\A[A-Za-z0-9][A-Za-z0-9-]{7,63}\z")&&text.Any(char.IsDigit);
     public static string Business(Entry e){
-        var text=(e.Row.Status+" "+e.Type).ToLowerInvariant();
+        var text=(e.Issue+" "+e.Type).ToLowerInvariant();
         if(text.Contains("bị thay thế"))return "Bị thay thế";
         if(text.Contains("thay thế"))return "Hóa đơn thay thế";
         if(text.Contains("điều chỉnh"))return "Điều chỉnh";
@@ -89,6 +92,12 @@ public record TaxFacts(FieldFact Sent,FieldFact Code,FieldFact Declared,FieldFac
     public static TaxFacts Resolve(Run run,Entry e,(Observation? saved,int count) state,bool fresh,string now){
         var old=state.saved;
         var web=old?.Web??FromRow(e.Row,run.Started);
+        if(run.Scope.Mode=="Api"&&e.Row.Source=="api"){
+            // API listings do not constitute a browser observation. Keep real evidence if present.
+            static FieldFact ForApi(FieldFact f)=>f.Value==""&&f.Reason is "NO_LABEL" or "NEVER"
+                ? new(Source:"API Viettel",Reason:"API_UNAVAILABLE"):f;
+            web=new(ForApi(web.Sent),ForApi(web.Code),ForApi(web.Declared),ForApi(web.Converted));
+        }
         string xml=e.Verified?e.Preview?.TaxCode??"":"";
         string remote=web.Code.Value=="Có mã"?web.Code.Raw:"";
         bool indexed=e.Verified&&old?.XmlHash==e.Hash&&old.XmlCode==xml&&old.XmlReason==e.Preview?.TaxReason;
@@ -103,8 +112,9 @@ public record TaxFacts(FieldFact Sent,FieldFact Code,FieldFact Declared,FieldFac
                 new("Không áp dụng","","XML · KHHDon",now,now,"NO_CODE_TYPE"):
                 new(Source:"XML · HDon/MCCQT",Tried:now,Reason:e.Preview.TaxReason);
         }
-        return new(web.Sent,code,web.Declared,web.Converted,xml,remote,fresh,indexed,state.count){RemoteEvidence=web.Code};
+        return new(web.Sent,code,web.Declared,web.Converted,xml,remote,fresh,indexed,state.count){RemoteEvidence=web.Code,Portal=old?.Web?.Portal};
     }
+    public PortalObservation? Portal {get;init;}
     public FieldFact RemoteEvidence {get;init;}=new();
 }
 

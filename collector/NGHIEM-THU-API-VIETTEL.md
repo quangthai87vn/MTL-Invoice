@@ -1,6 +1,42 @@
 # Kiểm thử tính năng Kiểm tra API Viettel S-Invoice
 
-Phạm vi là ứng dụng Windows bán ra tại `collector/`, phát triển trên C5 MST r1, commit nền `ec66176`. Mọi phép thử dùng hồ sơ, mật khẩu, token, XML, PDF và hóa đơn giả lập. Bộ giả lập trả phản hồi tại HttpMessageHandler. Phiên Web kiểm thử chạy trên trang cục bộ chặn yêu cầu ngoài. Chưa xác nhận quyền hay dữ liệu của bất kỳ tài khoản Viettel thật nào.
+Phạm vi là ứng dụng Windows bán ra tại `collector/`, phát triển trên C5 MST r1, commit nền `ec66176`. Các kiểm thử tự động khi build dùng hồ sơ, mật khẩu, token, XML, PDF và hóa đơn giả lập. Bộ giả lập trả phản hồi tại HttpMessageHandler. Phiên Web kiểm thử chạy trên trang cục bộ chặn yêu cầu ngoài. Gói phát hành không chứa cấu hình người dùng, hóa đơn hoặc chẩn đoán thật.
+
+## API r5.4.1 · Danh sách và tải chính thức
+
+- Kiểm tra trang tải chỉ dùng Viettel API, cả khi hồ sơ Web hoặc tệp đang mở. Nếu chưa chọn công ty API thì mở cấu hình. Phần xem trước chỉ lấy thông tin công ty API. Lối vào công cụ cũ ở menu ba chấm.
+- Kiểm tra danh sách 16 cột, đúng thứ tự trang, tìm và lọc theo nghiệp vụ, tách người mua và công ty, tổng theo bộ lọc, đồng bộ Web với trang thử. Kiểm tra trường hợp khác mẫu, khác ngày và thiếu trạng thái.
+- Kiểm tra giao diện 100%, 125%, 150% và chạy gói đã giải nén. Sổ tay dùng chung nguồn [VAN-HANH.md](VAN-HANH.md), được tạo thành HTML khi đóng gói với PowerShell 7. Không kèm dữ liệu mẫu trong ZIP ứng dụng.
+
+## API r5.3.2 · Đối soát hóa đơn có số
+
+- Khi hai phương thức báo đúng mẫu NOT_FOUND_DATA kèm “Không tìm thấy bản ghi”, Collector kiểm tra độc lập bằng báo cáo toàn kỳ. So khớp tập khóa duy nhất, nhóm, mẫu, ngày, tiền tệ và tổng tiền, sau đó kiểm tra lại XML và PDF đã lưu. Kết quả chỉ áp dụng cho hóa đơn có số. Giữ nguyên cờ hoàn tất toàn bộ dữ liệu nguồn, các khoảng cần tra lại và điều kiện đóng gói.
+- Bài kiểm thử phân biệt lỗi 400 chung, báo cáo thay đổi tổng, trùng khóa, phát sinh khóa, sai người bán và mất quyền. Chỉ trường hợp có đủ bằng chứng mới nhận trạng thái đã đối soát.
+- Bài kiểm thử WPF xác nhận tổng theo tất cả các trang, tổng khi lọc, trạng thái cho kỳ đối soát được và kỳ còn thiếu. Hóa đơn thay thế đủ tệp chỉ tách khỏi số lỗi tải khi tham chiếu đúng bản gốc, không có lỗi tiền hoặc tệp. ZIP vẫn tuân thủ điều kiện nhập cũ.
+
+## API r5.3.1 · Kiểm tra lượt tải nhiều tháng
+
+- getInvoices thực tế có thể trả totalRows. Chấp nhận cả totalRow và totalRows nếu các tổng được cung cấp đều hợp lệ và nhất quán. getInvoicesAll vẫn yêu cầu totalRows.
+- Với **Tất cả nhóm**, bỏ tham số adjustmentType ở cả hai yêu cầu. Giá trị 0 chỉ là mã nội bộ. Giữ nguyên kiểm tra MST người bán và các bộ lọc cụ thể. Mỗi trang có tối đa 20 dòng. Không lấy số âm làm số hóa đơn.
+- Bài thử mô phỏng 12 tháng có 58 dòng, 2 dòng thiếu số hợp lệ, 56 cặp với 2 hóa đơn thay thế. Tám tháng bị từ chối tiếp tục mang trạng thái chưa xác nhận. Kiểm tra lượt sau dùng lại 112 tệp.
+- Đối soát bổ sung theo mục 7.13 của Webservice v2.55 dùng getListInvoiceDataControl với supplierTaxCode, fromDate và toDate dạng dd/MM/yyyy. Giới hạn một lần cho kỳ 2–12 tháng, tất cả nhóm và loại, đã lấy đủ cặp đã chọn nhưng còn khoảng chưa xác nhận. Danh sách đối soát không cấp khóa tải, không xóa cảnh báo hoặc thay đổi điều kiện nhập. Kiểm thử cả khóa phát sinh, sai MST và từ chối quyền. Không sử dụng thông tin xác thực thật trong bộ kiểm thử.
+
+## API r5.3 · Bản Windows thử trên nền bd02f4c
+
+**Bằng chứng và phạm vi.** Với r5.2, 58 dòng chỉ được giữ tạm khi tháng thứ 5 trong lượt từ tháng 12 về tháng 1 gặp hai lần 400. Nếu không được phép chia hoặc xử lý từng phần, ngoại lệ xảy ra trước khi xác nhận danh sách và tạo lịch sử. Nhãn lỗi cũ chưa tách được kiểu data và quyết định dừng. Không có nội dung phản hồi thật để kết luận nguyên nhân phía máy chủ. Ảnh 13 dòng thuộc lượt riêng, chưa xác định tháng và trường bị lỗi.
+
+Theo v2.55 mục 7.7 và 7.37, startDate và endDate là ngày lập dạng yyyy-MM-dd. issueStartDate và issueEndDate là ngày phát hành. Hai mục này không nêu giới hạn một năm. Giới hạn ba tháng của các mục 7.3–7.5 thuộc truy xuất tệp. getInvoices đọc totalRow, giữ cơ chế kết thúc trang ngắn khi thiếu tổng. getInvoicesAll yêu cầu totalRows và giữ nguyên người bán, loại, nhóm tường minh, getAll=false. Đây là hai phương thức tra danh sách. Không gọi getAllInvoices.
+
+| Tình huống mô phỏng | Kết quả cần đối chiếu trong tests-viettel-api.log |
+|---|---|
+| 01/01–21/12/2026 | 58 dòng trước tháng 8. Hai lỗi chung cho phép chia 17–31 và 01–16. Khi hai nửa đều lỗi, tra tiếp tháng 7 và ghi 59 cặp, tổng toàn kỳ chưa biết. Tra lại cả kỳ tạo lượt mới, thêm 22 cặp, đủ 81. |
+| yearOpaque | Phản hồi chuỗi giả lập chỉ là một khả năng. Dừng trước lịch sử và tệp. Sau xác nhận mới truy vấn 11 tháng, bỏ đúng tháng 8. Manifest ghi Gói chưa đủ, ListVerified=false. Hủy hoặc bù một khóa không xóa khoảng thiếu. |
+| Phạm vi và kiểm soát lỗi | Tháng đơn, cắt đầu tháng, năm nhuận, nửa tháng, nhiều tháng liên tiếp, tổng không nhất quán, trang sau lỗi, 401/403/429, Retry-After, CAPTCHA, OTP, sai người bán và cảnh báo lồng. Có kiểm tra nhật ký theo từng lệnh và chặn nội dung riêng tư. |
+| XML và khóa | XML mới và đã lưu có ngày lập trong tháng bỏ qua đều bị chặn. Không nhận lại tệp theo khóa từ lượt khác để lấp khoảng thiếu. Giữ nguyên số 0 đầu và mã mẫu gốc. Ký hiệu AA/20E chưa ánh xạ an toàn được ghi nhận để đối chiếu. |
+| 13 dòng nguồn | Mô phỏng bỏ templateCode ở dòng 13. Lần sau 12/12 cặp, 24 tệp có sẵn, 0 bản xuất mới. Các lý do khác tách riêng MST thiếu, trạng thái, mẫu, ký hiệu, số, trùng và xung đột. |
+| WPF | Lượt thử với kho tạm kiểm tra nút xác nhận, quay lại, đổi công ty, mật khẩu dùng một lần và 100/125/150%. Ảnh ở Kiem-thu-API, giao diện dùng dữ liệu giả lập. |
+
+Từ gốc repo chạy `git diff --check` rồi `pwsh -NoProfile -File .\collector\build.ps1`. Đối chiếu nhật ký API, Web, MISA, Excel, ảnh và mã băm trong thư mục dist của lượt build. Chỉ người dùng có quyền mới kiểm tra tài khoản thật theo [hướng dẫn](HUONG-DAN.md).
 
 ## API r5.2 · Xử lý tháng không xác nhận được
 

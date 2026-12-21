@@ -98,10 +98,11 @@ public partial class MainWindow
             e.Issue.Contains("thay thế",StringComparison.OrdinalIgnoreCase)?e.Issue+". Giữ cả hai chứng từ. Kiểm tra tham chiếu trước khi nhập. "+e.Reason:
             e.Reason+" Đối chiếu với bản phát hành và giữ nguyên bản gốc.";
         if(s.Mode=="Api"&&(!item.HasPdf||!e.Verified))ActionButton("Tải phần thiếu",()=>Retry(item));
-        Note(why,item.Review||item.Missing);
+        if(e.ImportOnly)why="Đã xác minh XML thay thế và tìm thấy hóa đơn gốc. Tệp được lưu riêng, chờ kiểm tra trước khi nhập ZIP.";
+        Note(why,item.Review&&!e.ImportOnly||item.Missing);
         Line("Tệp XML",item.XmlState);
-        if(item.Entry.Verified&&item.Entry.Ready==false)Note("Tệp đúng khóa, SHA-256 khớp. Chờ xử lý nghiệp vụ trước khi nhập.");
-        if(item.Business!="")Line("Chờ nghiệp vụ",item.Business);
+        if(!e.ImportOnly&&item.Entry.Verified&&item.Entry.Ready==false)Note("Tệp đúng khóa, SHA-256 khớp. Chờ xử lý nghiệp vụ trước khi nhập.");
+        if(item.Business!="")Line(s.Mode=="Api"?"Nghiệp vụ":"Chờ nghiệp vụ",item.Business);
         if(s.Provider=="VIETTEL")TaxDetails(item);
         if(s.Mode=="Api"){
             var run=report.Run;
@@ -119,7 +120,8 @@ public partial class MainWindow
         Line("Mẫu · Mã nguồn",w==null?"Chưa lưu chuỗi gốc":w.RawForm+" · "+w.RawId);
         Line("Khóa theo nguồn",r.Form+" · "+r.Series+" · "+r.Number);
         Line("Mẫu · Ký hiệu · Số XML",e.XmlDate==null?"":r.Form+" · "+r.Series+" · "+e.XmlNumber);
-        Line(report.Basis+" (VN)",r.Day+" "+w?.Clock);Line("Ngày lập XML",e.XmlDate?.ToString("dd/MM/yyyy"));
+        if(s.Mode=="Api")Line("Phát hành (VN)",card.IssueDay);
+        else Line(report.Basis+" (VN)",r.Day+" "+w?.Clock);Line("Ngày lập XML",e.XmlDate?.ToString("dd/MM/yyyy"));
         if(e.XmlDate!=null&&e.XmlDate!=r.Date)Note("Ngày lập khác ngày nguồn. Kỳ này lọc theo "+report.Basis.ToLower()+".");
         Group("Đối chiếu số tiền");
         var a=e.Amounts;var b=r.Listed;
@@ -132,20 +134,24 @@ public partial class MainWindow
             }
             Contents.Children.Add(grid);
         }
-        Values("Khoản mục",s.Provider=="VIETTEL"&&s.Mode=="Web"?"Viettel":"Bảng kê","XML","XML − nguồn");
+        Values("Khoản mục",s.Mode=="Api"?"Viettel API":s.Provider=="VIETTEL"&&s.Mode=="Web"?"Viettel":"Bảng kê","XML","XML − nguồn");
         void Sum(string name,Func<Money,decimal?> f)=>Values(name,DisplayRow.F(b==null?null:f(b)),DisplayRow.F(a==null?null:f(a)),DisplayRow.F(item.Delta(f)));
         Sum("Trước thuế",m=>m.Net);Sum("Thuế GTGT",m=>m.Vat);Sum("Tổng tiền",m=>m.Paid);
         Values("Loại tiền",Or(b?.Currency,"—"),Or(a?.Currency,"—"),"");
         if(b==null||b.Currency==""||b.Currency!=a?.Currency)Note("Chưa thể so tiền khi thiếu dữ liệu nguồn hoặc hai loại tiền khác nhau.");
         Group("Trạng thái nghiệp vụ");
-        Line("Hóa đơn",e.Issue);Line("Loại XML",e.Type);Line("Tham chiếu XML",e.Related);
+        Line("Hóa đơn",card.InvoiceStatus);
+        if(item.Facts.Portal is {} portalInfo)Line("Đồng bộ Web",FieldFact.Local(portalInfo.At));
+        if(card.InvoiceStatus!=e.Issue)Line("Trạng thái nguồn ban đầu",e.Issue);
+        Line("Trước thuế",card.ListNet.Main);Line("Tiền thuế",card.ListVat.Main);
+        Line("Loại XML",e.Type);Line("Tham chiếu XML",e.Related);
         if(report.RelatedTo(item) is CheckedRow prior)
-            Line("Tham chiếu đến",prior.Code+" · "+prior.Entry.Issue+" · "+prior.Entry.XmlDate?.ToString("dd/MM/yyyy"));
+            Line("Tham chiếu đến",prior.Code+" · "+DisplayRow.StatusOf(prior)+" · "+prior.Entry.XmlDate?.ToString("dd/MM/yyyy"));
         foreach(var source in report.Items.Where(x=>x.Entry.Reference?.Key==item.Row.Key&&report.RelatedTo(x)==item))
-            Line("Được tham chiếu bởi",source.Code+" · "+source.Entry.Issue);
+            Line("Được tham chiếu bởi",source.Code+" · "+DisplayRow.StatusOf(source));
         if(r.Ref!="")Line("Tham chiếu nguồn",r.Ref);
         Line("Phản hồi CQT",e.TaxReply);
-        Line("Báo cáo 04/SS",Or(w?.Report));Line("Văn bản thỏa thuận",Or(w?.Agreement));
+        Line("Báo cáo 04SS",card.Report);Line("Văn bản thỏa thuận",card.Agreement);
         if(e.Status=="Xung đột"){
             foreach(var ver in DB.Conflicts(report.Run,e)){
                 Line("Phiên bản",ver.Hash);
@@ -197,7 +203,9 @@ public partial class MainWindow
         foreach(string error in a.Errors)Note(error,true);
         if(a.Errors.Length>0)Note("Các thành viên khớp riêng lẻ không xác nhận tính toàn vẹn của cả gói. Tạo lại gói từ kho.",true);
         FilterAction($"Đã vào gói ({a.Packed})",4);FilterAction($"Chưa vào gói ({a.Items.Count-a.Packed})",5);
-        if(a.Review>0)FilterAction($"Xem {a.Review} hóa đơn cần kiểm tra",1);
+        int attention=a.Items.Count(RequiresAttention);
+        if(attention>0)FilterAction($"Xem {attention} hóa đơn cần kiểm tra",1);
+        if(a.Items.Any(i=>i.Entry.ImportOnly))FilterAction("Xem hóa đơn thay thế và bị thay thế",6);
         if(a.Items.Any(x=>Accept(x,11)))FilterAction("XML đạt nhưng thiếu trong gói",11);
         if(a.Bundle!=null)ActionButton("Mở thư mục gói",()=>Explore(DB.Full(a.Bundle.Folder)));
         if(a.Good>0&&!a.Inventory){
@@ -218,8 +226,13 @@ public partial class MainWindow
     }
     void HelpClick(object sender,RoutedEventArgs e){
         Pane("Cách đọc kết quả","Mở một dòng bằng chuột hoặc Enter. Nhấn Esc để quay lại.");
+        var guide=Path.Combine(AppContext.BaseDirectory,"VAN-HANH.html");
+        if(File.Exists(guide)){
+            ActionButton("Mở hướng dẫn vận hành",()=>System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(guide){UseShellExecute=true}));
+            Note("Xem cách cài trên máy khác, chuyển kho, tải bù và xuất báo cáo. Tài liệu mở trong trình duyệt và đọc được khi ngoại tuyến.");
+        }
         Group("Đã xác minh XML");Note("Đọc lại XML, đối chiếu khóa người bán, mẫu, ký hiệu, số, phạm vi và SHA-256. Có sẵn hoặc tải mới là nguồn nhận. Chưa xác nhận chữ ký số.");
-        Group("Cần kiểm tra");Note("Giữ nguyên hóa đơn thay thế và bị thay thế. Xem lý do, các phiên bản và tham chiếu trong chi tiết. Không cộng gộp doanh thu.",true);
+        Group("Cần kiểm tra");Note("Tải bù các tệp thiếu. Dùng bộ lọc Thay thế / bị thay để rà soát cả hai phía, kể cả khi đủ XML và PDF. Tổng theo danh sách có thể gồm cả hai bản.",true);
         Group("Thiếu XML");Note("Chỉ tính khi đã có danh sách và kết thúc lượt tải. Tệp ngoài danh sách không bù cho khóa thiếu.");
         Group("Theo Viettel");Note("Dấu — là thiếu bằng chứng. Khoản tiền có nhãn XML lấy từ tệp đã kiểm tra. Dấu ◷ cho biết ngày lập khác ngày phát hành. Hóa đơn cũ có thể chưa lưu tiền nguồn.");
         Group("Gói ZIP");Note("Đã vào gói khi tìm được thành viên khớp khóa và SHA-256. Cần kiểm tra cả gói trước khi sử dụng. Chưa có xác nhận nhập từ MTL Invoice.");

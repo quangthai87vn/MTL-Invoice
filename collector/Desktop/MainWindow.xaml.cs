@@ -102,9 +102,9 @@ public partial class MainWindow : Window
             if(api.LoginName.Text!=old.Tax||api.StartDay.SelectedDate!=From.SelectedDate||api.EndDay.SelectedDate!=To.SelectedDate||
                 api.FolderButton.IsEnabled||!api.RunButton.IsEnabled||api.Secret.SecurePassword.Length!=0)throw new Exception("API form");
             // Exercise the result grid with synthetic data only, without ever submitting the form.
-            if(api.InvoiceType.SelectedValue as string!="0"||api.Adjustment.SelectedValue as string!="1")throw new Exception("API filters");
+            if(api.InvoiceType.SelectedValue as string!="0"||api.Adjustment.SelectedValue as string!="0")throw new Exception("API filters");
             api.InvoiceType.SelectedIndex=1;
-            api.Adjustment.SelectedIndex=5;
+            api.Adjustment.SelectedValue="11";
             if(api.InvoiceType.SelectedValue as string!="1"||api.Adjustment.SelectedValue as string!="11")throw new Exception("API filter codes");
             api.Adjustment.SelectedIndex=0;
             var previousPeriod=(From.SelectedDate,To.SelectedDate);
@@ -137,6 +137,18 @@ public partial class MainWindow : Window
             if(JsonSerializer.Deserialize<ProfileList>(File.ReadAllBytes(Config))!.Items[0]!=old)throw new Exception();
             ProviderBox.SelectedIndex=1;
             if(ReadScope()!=scope||!LocalFiles||scope.Provider!="VIETTEL"||profiles.Items.Count!=2)throw new Exception();
+            // The main download screen must not inherit a Web/file profile or its output folder.
+            foreach(int mode in new[]{0,1}){
+                ModeBox.SelectedIndex=mode;
+                NewClick(this,new());UpdateLayout();
+                if(!DownloadView.IsVisible||Setup.IsVisible||!Configure.IsVisible||!Advanced.IsVisible||
+                    !Naming1.IsVisible||StartCaption.Text!="Cấu hình API"||DownloadTax.IsVisible||
+                    CopyPath.Text!="Chọn công ty để xem thư mục"||ModeBox.SelectedIndex!=mode)
+                    throw new Exception("API download after legacy mode "+mode);
+                DownloadClick(this,new());
+                if(Nav.SelectedIndex!=5||vm.Busy||ModeBox.SelectedIndex!=mode)throw new Exception("choose API company before download");
+            }
+            Nav.SelectedIndex=0;
             string? sample=Environment.GetEnvironmentVariable("MTL_COLLECTOR_SMOKE_SAMPLE");
             if(!string.IsNullOrEmpty(sample)){
                 var map=new Mapping(this,new Statements(Path.Combine(sample,"bang-ke.csv")),scope,true);
@@ -444,7 +456,7 @@ public partial class MainWindow : Window
     async void OnClosing(object? sender,CancelEventArgs e){
         if(allowClose)return;
         if(vm.Busy){closing=true;cancel?.Cancel();e.Cancel=true;return;}
-        oneTime?.Dispose();webStore?.Dispose();webStore=null;
+        ResetOtherMonths();oneTime?.Dispose();webStore?.Dispose();webStore=null;
         if(browser!=null){
             e.Cancel=true;allowClose=true;IsEnabled=false;await Task.Yield();
             await browser.DisposeAsync();store?.Dispose();Close();

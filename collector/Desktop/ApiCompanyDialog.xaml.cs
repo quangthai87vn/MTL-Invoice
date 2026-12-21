@@ -112,8 +112,10 @@ internal partial class ApiCompanyDialog : Window
         if(probe!=null&&probe.CanOpen(probe.Folder))
             System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(probe.Folder){UseShellExecute=true});
     });
+    void CopyTraceClick(object sender,RoutedEventArgs e)=>ApiTraceClipboard.Copy(CopyTrace);
     async void Try(object sender,RoutedEventArgs e){
         if(checking!=null)return;
+        ApiTraceClipboard.Bind(CopyTrace,null);
         bool connect=((Button)sender).Tag as string=="connect";
         using var cts=new CancellationTokenSource();
         try{
@@ -129,8 +131,9 @@ internal partial class ApiCompanyDialog : Window
             probe=new ViettelApiProbe(c.Tax);
             var progress=new Progress<ApiProbeResult>(p=>{if(checking==cts)Notice.Text=p.Step;});
             var result=await Task.Run(()=>probe.TestAsync(c.User,secret,start,end,progress,cts.Token,connect,filters.InvoiceType,filters.Adjustment));
-            Notice.Foreground=result.Stopped||result.Missing>0?Brushes.Firebrick:Brushes.DarkGreen;
-            Notice.Text=result.Step+(connect?"":" "+result.Summary);
+            ApiTraceClipboard.Bind(CopyTrace,result);
+            Notice.Foreground=result.Stopped||result.Missing>0||result.Skipped>0?Brushes.Firebrick:Brushes.DarkGreen;
+            Notice.Text=result.Step+(connect||result.Source==null?"":" "+result.Coverage);
             TrialFolder.Visibility=!connect&&probe.CanOpen(probe.Folder)?Visibility.Visible:Visibility.Collapsed;
         }catch(Stop ex){Notice.Foreground=Brushes.Firebrick;Notice.Text=ex.Message;}
         catch(Exception){Notice.Foreground=Brushes.Firebrick;Notice.Text="Kiểm tra tài khoản và nhập lại mật khẩu.";}

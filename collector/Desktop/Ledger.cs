@@ -35,6 +35,7 @@ public partial class MainWindow
         if(LimitFrom.SelectedDate>LimitTo.SelectedDate){vm.Message="Khoảng ngày không hợp lệ.";vm.Notify();return;}
         fromLimit=LimitFrom.SelectedDate is DateTime a?DateOnly.FromDateTime(a):null;
         toLimit=LimitTo.SelectedDate is DateTime b?DateOnly.FromDateTime(b):null;
+        IssuedFrom.SelectedDate=LimitFrom.SelectedDate;IssuedTo.SelectedDate=LimitTo.SelectedDate;
         Choices.IsOpen=false;page=1;ApplyFilter();
     }
     static void Menu(object sender,params (string name,Action action)[] choices){
@@ -47,7 +48,7 @@ public partial class MainWindow
         menu.IsOpen=true;
     }
     void ViewMenu(object sender,RoutedEventArgs e)=>Menu(sender,
-        ("Hóa đơn bán ra",()=>SwitchMode(sender,e)),("Đối chiếu XML",()=>SwitchMode(AuditTab,e)),
+        (HasPortal?"Danh sách Viettel":"",()=>PortalMode(sender,e)),(HasPortal?"Danh sách gọn":"Hóa đơn bán ra",()=>SwitchMode(sender,e)),("Đối chiếu XML",()=>SwitchMode(AuditTab,e)),
         (WebTab.Content.ToString()!,()=>SwitchMode(WebTab,e)),("Thứ tự gốc",()=>ResetSort(sender,e)),("Đặt lại 20 dòng",()=>DefaultSize(sender,e)));
     void MoreClick(object sender,RoutedEventArgs e)=>Menu(sender,
         ("Mở kho gốc",()=>OpenFolder(sender,e)),("Mở thư mục XML",()=>OpenXml(sender,e)),

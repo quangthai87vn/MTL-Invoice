@@ -76,6 +76,7 @@
        <DockPanel Grid.Column="1" Margin="0,0,0,0">
         <Label Content="Điều chỉnh" VerticalAlignment="Center" Target="{Binding ElementName=Adjustment}"/>
         <ComboBox Name="Adjustment" SelectedIndex="0" SelectedValuePath="Tag">
+         <ComboBoxItem Tag="0" Content="Tất cả nhóm"/>
          <ComboBoxItem Tag="1" Content="1 · Hóa đơn gốc"/>
          <ComboBoxItem Tag="3" Content="3 · Thay thế"/>
          <ComboBoxItem Tag="5" Content="5 · Điều chỉnh thông tin"/>
@@ -142,6 +143,7 @@
   </ScrollViewer>
   <Border Grid.Row="2" Background="White" BorderThickness="0,1,0,0" BorderBrush="{StaticResource Line}" Padding="16,12,8,12">
    <DockPanel>
+    <Button Name="CopyTrace" Visibility="Collapsed" Click="CopyTraceClick" Padding="8,6" FontSize="12"/>
     <Button Name="FolderButton" Content="Mở thư mục kết quả" IsEnabled="False" Click="OpenFolder"/>
     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
      <Button Name="CloseButton" Content="Đóng" Click="CloseDialog"/>

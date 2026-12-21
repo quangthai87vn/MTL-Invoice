@@ -91,6 +91,17 @@ partial class Program
             Check(facts.Converted.Value=="Chưa chuyển đổi"&&facts.Declared.Value=="Đã đánh dấu"&&facts.Code.Value=="Có mã",
                 "four fields "+facts.Converted.Label+" "+facts.Declared.Label+" "+facts.Code.Label);
             Check(db.SaveObservations(audit,result.Rows,result.At)==2&&db.SaveObservations(audit,result.Rows,result.At)==0,"dedup event");
+            var apiRow=r with{Source="api",Date=default,Web=r.Web! with{Publication=false,Clock="12/05/2026"}};
+            var target=audit.Items.Single(x=>x.Row.Key==r.Key);
+            var apiAudit=audit with{Run=audit.Run with{Scope=s with{Mode="Api"}},Items=[target with{Entry=target.Entry with{Row=apiRow}}]};
+            var supplement=await v.ReadStatuses(apiAudit,null,default);
+            Check(supplement.Rows.Count==1&&supplement.Rows[r.Key].Portal is {Status:"Đã phát hành",Clock:"14:50:15"}&&
+                supplement.Rows[r.Key].Sent.Value=="Đã gửi · Chưa rõ phản hồi","API exact status mapping");
+            var other=apiRow with{Web=apiRow.Web! with{RawForm="1/099"}};
+            var rejected=await v.ReadStatuses(apiAudit with{Items=[target with{Entry=target.Entry with{Row=other}}]},null,default);
+            Check(rejected.Rows.Count==0&&rejected.Absent==1,"different full template must not be matched");
+            Check(await v.Page.EvaluateAsync<bool>("sent===0&&other===0"),"no publication action");
+            Console.WriteLine("PASS issued portal API + Web exact key, date, template and no side effects");
             using var cancel=new CancellationTokenSource();
             try{
                 await v.ReadStatuses(audit,msg=>{if(msg.Contains("Đã gửi"))cancel.Cancel();},cancel.Token);

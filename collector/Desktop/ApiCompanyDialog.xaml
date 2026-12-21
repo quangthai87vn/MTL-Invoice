@@ -12,7 +12,8 @@
    <StackPanel><TextBlock Name="Notice" FontSize="13" TextWrapping="Wrap" Foreground="#A61B32" Margin="0,0,0,5"/>
     <DockPanel><StackPanel DockPanel.Dock="Right" Orientation="Horizontal"><Button Content="Hủy" Click="CancelEdit"/>
     <Button Style="{StaticResource Primary}" Click="Save" AutomationProperties.Name="Lưu công ty" ToolTip="Lưu công ty" Name="SaveProfile" Margin="0"><StackPanel Orientation="Horizontal"><Viewbox Width="17" Height="17" ><Canvas Width="24" Height="24"><Path Data="{StaticResource ico.save}" Stroke="{Binding Foreground,RelativeSource={RelativeSource AncestorType=Control}}" StrokeThickness="1.65" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/></Canvas></Viewbox><TextBlock Margin="8,0,0,0">Lưu công ty</TextBlock></StackPanel></Button></StackPanel>
-    <Button Name="TrialFolder" Content="Mở thư mục thử" Click="ExploreTrial" HorizontalAlignment="Left" Visibility="Collapsed"/>
+    <WrapPanel><Button Name="CopyTrace" Click="CopyTraceClick" FontSize="12" Padding="8,5" Visibility="Collapsed"/>
+    <Button Name="TrialFolder" Content="Mở thư mục thử" Click="ExploreTrial" HorizontalAlignment="Left" Visibility="Collapsed"/></WrapPanel>
     </DockPanel>
    </StackPanel>
   </Border>
@@ -62,6 +63,7 @@
        </StackPanel>
        <StackPanel ><TextBlock Style="{StaticResource Caption}" Text="Nhóm hóa đơn"/>
         <ComboBox Name="Adjustment" SelectedIndex="0" SelectedValuePath="Tag">
+         <ComboBoxItem Tag="0" Content="Tất cả nhóm"/>
          <ComboBoxItem Tag="1" Content="1 · Hóa đơn gốc"/>
          <ComboBoxItem Tag="3" Content="3 · Thay thế"/>
          <ComboBoxItem Tag="5" Content="5 · Điều chỉnh thông tin"/>

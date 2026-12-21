@@ -38,22 +38,47 @@ Invoke-CollectorDotnet publish Desktop "-p:BaseOutputPath=$isolated" -r win-x64 
 foreach($file in 'MTL.Invoice.Collector.exe','Microsoft.Playwright.dll','.playwright/node/win32_x64/node.exe','.playwright/package/cli.js','Microsoft.Data.Sqlite.dll','e_sqlite3.dll','coreclr.dll','PresentationFramework.dll'){
     if(!(Test-Path -LiteralPath "$publish/$file" -PathType Leaf)){throw "Missing $file"}
 }
-foreach($item in 'HUONG-DAN.md','C5.md','DOI-CHIEU.md','XUAT-EXCEL.md','Cai-Chromium.cmd','Kiem-tra-goi.cmd'){Copy-Item -LiteralPath $item -Destination $publish}
+foreach($item in 'VAN-HANH.md','HUONG-DAN.md','C5.md','DOI-CHIEU.md','XUAT-EXCEL.md','Cai-Chromium.cmd','Kiem-tra-goi.cmd'){Copy-Item -LiteralPath $item -Destination $publish}
+# Build the offline handbook from the same Markdown published on GitHub.
+$guide=(ConvertFrom-Markdown -InputObject (Get-Content -Raw -Encoding utf8 -LiteralPath 'VAN-HANH.md')).Html
+$sections=[regex]::Matches($guide,'<h2 id="([^"]+)">([^<]+)</h2>')
+if(!$sections.Count){throw 'Missing guide headings'}
+$links=foreach($section in $sections){'<a href="#{0}">{1}</a>' -f $section.Groups[1].Value,$section.Groups[2].Value}
+$template=Get-Content -Raw -Encoding utf8 -LiteralPath 'van-hanh.template.html'
+$html=$template.Replace('<!--TOC-->',($links -join [Environment]::NewLine)).Replace('<!--GUIDE-->',$guide)
+[IO.File]::WriteAllText((Join-Path $publish 'VAN-HANH.html'),$html)
 $package=Join-Path $release 'MTL.Invoice.Collector-win-x64.zip'
 [IO.Compression.ZipFile]::CreateFromDirectory($publish,$package,[IO.Compression.CompressionLevel]::Optimal,$true)
 $check=Join-Path $env:TEMP ("Collector-portable-"+[Guid]::NewGuid().ToString('N'))
 [IO.Compression.ZipFile]::ExtractToDirectory($package,$check)
 $exe=Join-Path $check 'MTL-Collector/MTL.Invoice.Collector.exe'
+foreach($name in 'VAN-HANH.html','VAN-HANH.md'){
+    if(!(Test-Path -LiteralPath (Join-Path $check "MTL-Collector/$name") -PathType Leaf)){throw "Missing $name"}
+}
 $env:MTL_COLLECTOR_SMOKE_BROWSER='1'
 $env:MTL_COLLECTOR_SMOKE_SAMPLE=$viet
+if(!$SkipChecks){
+    # Only the isolated API simulator's ledger is used by the extracted WPF build.
+    $fixture=Join-Path $env:TEMP ("collector-r5-"+[guid]::NewGuid().ToString("N"))
+    New-Item -ItemType Directory -Path $fixture | Out-Null
+    Copy-Item -LiteralPath (Join-Path $apiRoot 'ledger') -Destination $fixture -Recurse
+    $env:MTL_VISUAL_FIXTURE=$fixture
+    $env:MTL_VISUAL_DIR=Join-Path $release 'Kiem-thu-API'
+}
 $before=Get-Date
 Invoke-CollectorTest $exe '--smoke'
 if(!$SkipChecks){
+    foreach($size in '1366','1093','911'){
+        foreach($state in 'download','annual','thirteen','opaque','confirm'){
+            if(!(Test-Path -LiteralPath "$release/Kiem-thu-API/wpf-$size/$state.png")){throw "Missing API screen $size $state"}
+        }
+    }
+    Write-Output 'PASS API WPF download, annual, 12/13, explicit confirmation, cancel, one-time password, profile isolation and 100/125/150% layout'
     $screens=Join-Path $release 'Kiem-thu-WPF'
     $smoke=Get-ChildItem -LiteralPath $env:TEMP -Directory -Filter 'collector-smoke-*' | Where-Object { $_.CreationTime -ge $before -and (Test-Path -LiteralPath (Join-Path $_.FullName 'layout.txt')) } | Sort-Object CreationTime -Descending | Select-Object -First 1
     if(!$smoke){throw 'Missing smoke result'}
     New-Item -ItemType Directory -Path $screens | Out-Null
-    foreach($name in 'doi-chieu.png','viettel.png','chi-tiet.png','xuat-excel.png','viettel-api.png','normal-AuditTab.png','normal-WebTab.png','small-AuditTab.png','small-WebTab.png','layout.txt'){
+    foreach($name in 'issued-2740.png','issued-1366.png','issued-910.png','doi-chieu.png','viettel.png','chi-tiet.png','xuat-excel.png','viettel-api.png','normal-AuditTab.png','normal-WebTab.png','small-AuditTab.png','small-WebTab.png','layout.txt'){
         Copy-Item -LiteralPath (Join-Path $smoke.FullName $name) -Destination $screens
     }
     Write-Output "PASS WPF board modes, layout matrix, paging, filters, details"

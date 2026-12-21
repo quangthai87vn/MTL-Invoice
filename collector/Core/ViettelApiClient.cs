@@ -14,6 +14,9 @@ internal sealed class ApiProblem(string message,bool stop=false,bool skipPair=fa
     public bool ListRejected {get;init;}
     public bool CanCheckList {get;init;}
     public bool CanSplitPeriod {get;init;}
+    // Only an explicit new run may leave the rejected month unqueried.
+    public bool ManualOnly {get;init;}
+    public string ListClass {get;init;}="";
     public bool Halt {get;}=stop;
     public bool SkipPair {get;}=skipPair;
 }
@@ -77,10 +80,10 @@ internal sealed class ViettelApiClient : IDisposable
     }
 
     // Viettel v2.55 §7.7. These are invoice creation dates, not issueStartDate/issueEndDate.
-    internal Task<JsonDocument> List(string tax,DateOnly from,DateOnly to,int page,int invoiceType,int adjustment,CancellationToken ct,bool confirm=false)
+    internal Task<JsonDocument> List(string tax,DateOnly from,DateOnly to,int page,int invoiceType,int adjustment,CancellationToken ct,bool confirm=false,ApiListTrace? trace=null)
     {
         if(!Scope.ValidTax(tax))throw new ApiProblem("MST người bán không hợp lệ.",true);
-        if(page<FirstPage||from>to||invoiceType is <0 or >6||adjustment is not (1 or 3 or 5 or 7 or 9 or 11))
+        if(page<FirstPage||from>to||invoiceType is <0 or >6||adjustment is not (0 or 1 or 3 or 5 or 7 or 9 or 11))
             throw new ApiProblem("Bộ lọc tra cứu không hợp lệ.",true);
         var input=new Dictionary<string,object?>{
             ["startDate"]=from.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture),
@@ -94,9 +97,17 @@ internal sealed class ViettelApiClient : IDisposable
             input["supplierTaxCode"]=tax;
             input["getAll"]=false;
         }
-        if(confirm||adjustment!=1)input["adjustmentType"]=adjustment.ToString(CultureInfo.InvariantCulture);
-        return Post(Service+(confirm?"getInvoicesAll/":"getInvoices/")+tax,JsonBody(input),false,(confirm?8:2)*Files.MiB,ct);
+        if(adjustment!=0&&(confirm||adjustment!=1))input["adjustmentType"]=adjustment.ToString(CultureInfo.InvariantCulture);
+        return Post(Service+(confirm?"getInvoicesAll/":"getInvoices/")+tax,JsonBody(input),false,(confirm?8:2)*Files.MiB,ct,trace);
     }
+
+    // §7.13 is an independent, unpaged reconciliation report. It never supplies download keys.
+    const string ControlPath=Service+"getListInvoiceDataControl";
+    internal Task<JsonDocument> Control(string tax,ApiPeriod period,CancellationToken ct,ApiListTrace trace)=>
+        Post(ControlPath,JsonBody(new{
+            supplierTaxCode=tax,fromDate=period.Start.ToString("dd/MM/yyyy",CultureInfo.InvariantCulture),
+            toDate=period.End.ToString("dd/MM/yyyy",CultureInfo.InvariantCulture)
+        }),false,8*Files.MiB,ct,trace);
 
     static ByteArrayContent JsonBody(object value)=>new(JsonSerializer.SerializeToUtf8Bytes(value));
 
@@ -150,10 +161,10 @@ internal sealed class ViettelApiClient : IDisposable
     const string UnknownListError="Chưa xác định được nguyên nhân. Chưa thể kết luận kỳ trống. Kiểm tra ngày lập và bộ lọc hoặc nhờ Viettel tra theo giờ thử.";
 
     // Inspect diagnostic fields only. Never echo even a short code or a quoted field value.
-    static string ListHint(JsonElement root)=>ListHint(root,out _,out _);
-    static string ListHint(JsonElement root,out bool check,out bool tooLong)
+    static string ListHint(JsonElement root)=>ListHint(root,out _,out _,out _);
+    static string ListHint(JsonElement root,out bool check,out bool tooLong,out bool manual)
     {
-        check=tooLong=false;
+        check=tooLong=manual=false;
         var signals=new List<string>();
         void Inspect(JsonElement node,int depth){
             if(depth>5||signals.Count>=32)return;
@@ -208,12 +219,14 @@ internal sealed class ViettelApiClient : IDisposable
             (Field(root,"code") is "" or "400" or "BAD_REQUEST")&&
             (Field(root,"status") is "" or "400" or "BAD_REQUEST")&&
             root.EnumerateObject().All(p=>(p.Name is "code" or "message" or "data" or "description" or "errorCode" or "timestamp" or "status" or "path")
-                &&(p.Value.ValueKind is JsonValueKind.String or JsonValueKind.Null or JsonValueKind.Number));
+                &&(p.Value.ValueKind is JsonValueKind.String or JsonValueKind.Null or JsonValueKind.Number)
+                &&(p.Value.ValueKind!=JsonValueKind.String||p.Value.GetString()!.Length<=2048)
+                &&(p.Value.ValueKind!=JsonValueKind.Number||p.Name is "status" or "code" or "timestamp"));
         if(envelope&&signals.Any(Limit)&&signals.All(s=>s is "" or "badrequest" or "400"||Limit(s))){
             tooLong=true;
             return "Viettel báo khoảng ngày quá dài. Hãy thu hẹp kỳ tra cứu.";
         }
-        if(Has("betweenmonth","exceedmonth","monthlimit","vuotqua","khongduocqua","toida","khongqua","quathoigian")&&
+        if(Has("timemaximumday","betweenmonth","exceedmonth","monthlimit","vuotqua","khongduocqua","toida","khongqua","quathoigian")&&
             Has("thang","ngay","month","day"))return "Phản hồi đề cập đến giới hạn thời gian. Thử một ngày lập có hóa đơn.";
         if(Has("daterange","rangeofdate","timeinterval","timerange","periodtoolong","khoangthoigian","khoangngay","khoangtimkiem","thoigiantracuu",
             "thoigiantimkiem","songay","ngaybatdau","ngayketthuc","tungay","denngay","startdate","enddate",
@@ -239,32 +252,54 @@ internal sealed class ViettelApiClient : IDisposable
             bool generic=data&&body.ValueKind is JsonValueKind.Null or JsonValueKind.String;
             check=envelope&&(noMatch||generic)&&keys.All(x=>x is "" or "400" or "badrequest" or "notfound"||NoMatch(x));
             if(noMatch)return "Viettel báo không tìm thấy hóa đơn. Chưa xác nhận đủ kỳ.";
-            if(data)return "Viettel từ chối truy vấn. "+UnknownListError;
+            if(data){
+                // No automatic retry for an unrecognised data field. Never print its contents.
+                // Exclude nested objects, warning flags, and non-generic application codes.
+                manual=!check&&envelope&&body.ValueKind==JsonValueKind.String&&
+                    (body.GetString()!.Length is >0 and <=2048)&&
+                    (Field(root,"code") is "400" or "BAD_REQUEST")&&
+                    (keys[1] is "" or "badrequest" or "400")&&keys[0]==""&&keys[2]==""&&
+                    !body.GetString()!.Any(c=>char.IsControl(c)||c is '{' or '}' or '[' or ']' or '<' or '>')&&
+                    !Has("warning","canhbao","loiquyen","error","expired","hetphien","giandoan","challenge","block","deny","reject","requestlimit","tamdung","saimst","khonghople","hethan","loiboloc","saithongtin","retryafter","otp","captcha","mfa",
+                        "denied","unauthor","forbid","blocked","authentic","token","login","session",
+                        "quyen","truycap","dangnhap","xacminh","xacthuc","toomany","limit","quota","tansuat",
+                        "retry","thulai","401","403","429","ipaddress","timeout","security","challenge",
+                        "validate","invalid","denial","access","restricted","banned","lock","expired","matkhau",
+                        "password","suspended","gioihan","hanmuc","vuotnguong","taikhoan","bikhoa","lanthu");
+                return "Viettel từ chối truy vấn. "+UnknownListError;
+            }
             if(root.TryGetProperty("errorCode",out _))return "JSON có trường errorCode. "+UnknownListError;
             return "Phản hồi JSON. "+UnknownListError;
         }
         return UnknownListError;
     }
 
-    static async Task<(string Hint,bool Check,bool TooLong)> RejectionHint(HttpContent content,CancellationToken ct)
+    static async Task<(string Hint,bool Check,bool TooLong,bool Manual,string Shape)> RejectionHint(HttpContent content,CancellationToken ct,ApiListTrace? trace=null)
     {
         const string tooLarge="Phản hồi vượt 64 KiB. "+UnknownListError;
-        if(content.Headers.ContentLength>MaxErrorBytes)return (tooLarge,false,false);
-        if(content.Headers.ContentType?.MediaType=="text/html")return ("Phản hồi HTML. "+UnknownListError,false,false);
+        if(content.Headers.ContentLength>MaxErrorBytes)return (tooLarge,false,false,false,"LARGE");
+        if(content.Headers.ContentType?.MediaType=="text/html")return ("Phản hồi HTML. "+UnknownListError,false,false,false,"HTML");
         try{
             await using var stream=await content.ReadAsStreamAsync(ct);
             var buffer=new byte[MaxErrorBytes+1];
             int size=await stream.ReadAtLeastAsync(buffer,buffer.Length,throwOnEndOfStream:false,cancellationToken:ct);
-            if(size==0)return ("Phản hồi trống. "+UnknownListError,false,false);
-            if(size>MaxErrorBytes)return (tooLarge,false,false);
+            if(size==0)return ("Phản hồi trống. "+UnknownListError,false,false,false,"EMPTY");
+            if(size>MaxErrorBytes)return (tooLarge,false,false,false,"LARGE");
             int skip=buffer.AsSpan(0,size).StartsWith(System.Text.Encoding.UTF8.Preamble)?3:0;
             using var json=JsonDocument.Parse(buffer.AsMemory(skip,size-skip),new JsonDocumentOptions{MaxDepth=12,AllowDuplicateProperties=false});
-            var hint=ListHint(json.RootElement,out bool check,out bool tooLong);
-            return (hint,check,tooLong);
+            var hint=ListHint(json.RootElement,out bool check,out bool tooLong,out bool manual);
+            // Only the exact, otherwise clean no-records envelope can be corroborated by §7.13.
+            var root=json.RootElement;
+            if(trace!=null&&check&&root.ValueKind==JsonValueKind.Object)
+                trace.NoRecords=root.EnumerateObject().Count()==4&&Field(root,"code")=="400"&&
+                    root.TryGetProperty("errorCode",out var ec)&&ec.ValueKind==JsonValueKind.Null&&
+                    CheckedRow.Norm(Field(root,"message"))=="notfounddata"&&
+                    CheckedRow.Norm(Field(root,"data"))=="khongtimthaybanghi";
+            return (hint,check,tooLong,manual,ApiListTrace.DataShape(root));
         }
-        catch(JsonException){return ("Phản hồi không đúng định dạng JSON. "+UnknownListError,false,false);}
+        catch(JsonException){return ("Phản hồi không đúng định dạng JSON. "+UnknownListError,false,false,false,"INVALID_JSON");}
         catch(Exception ex) when(ex is IOException or HttpRequestException or InvalidOperationException or ArgumentException){
-            return (UnknownListError,false,false);
+            return (UnknownListError,false,false,false,"UNREADABLE");
         }
     }
 
@@ -295,9 +330,25 @@ internal sealed class ViettelApiClient : IDisposable
             throw new ApiProblem(login?"Không xác thực được. Kiểm tra tài khoản, quyền Webservice và IP được phép.":
                 list?"Viettel báo lỗi nghiệp vụ. "+ListHint(root):
                 "Viettel báo lỗi nghiệp vụ. Kiểm tra quyền và khả năng cung cấp dữ liệu của hóa đơn.",login);
+        if(list){
+            // A 200 with an unfamiliar warning must never be accepted as an empty page.
+            foreach(var p in root.EnumerateObject()){
+                if(p.Value.ValueKind==JsonValueKind.Null)continue;
+                var key=p.Name.ToLowerInvariant();
+                if(key is "message" or "code" or "status"){
+                    if(p.Value.ValueKind is JsonValueKind.Number or JsonValueKind.String &&
+                       Field(root,p.Name).ToUpperInvariant() is "OK" or "SUCCESS" or "THÀNH CÔNG" or "200" or "")continue;
+                }else if(key is "data" or "errors" or "warning" or "warnings" or "alert" or "detail" or "violations" or "fielderrors" or "errormessage" or "error_description" or "errordescription"
+                    or "otp" or "captcha" or "challenge" or "otprequired" or "requireotp" or "captcharequired" or "requirecaptcha" or "mfarequired"){
+                    if(p.Value.ValueKind==JsonValueKind.False||p.Value.ValueKind==JsonValueKind.String&&Field(root,p.Name)==""||
+                        p.Value.ValueKind==JsonValueKind.Array&&p.Value.GetArrayLength()==0)continue;
+                }else continue;
+                throw new ApiProblem("Phản hồi danh sách có cảnh báo hoặc dữ liệu bất thường. Chưa xác nhận được kỳ.",true);
+            }
+        }
     }
 
-    async Task<JsonDocument> Post(string path,ByteArrayContent body,bool login,int limit,CancellationToken ct)
+    async Task<JsonDocument> Post(string path,ByteArrayContent body,bool login,int limit,CancellationToken ct,ApiListTrace? trace=null)
     {
         using var request=new HttpRequestMessage(HttpMethod.Post,Host+path){Content=body};
         request.Headers.Accept.ParseAdd("application/json");
@@ -312,6 +363,17 @@ internal sealed class ViettelApiClient : IDisposable
             ct.ThrowIfCancellationRequested();
             using var response=await http.SendAsync(request,HttpCompletionOption.ResponseHeadersRead,timeout.Token);
             var status=(int)response.StatusCode;
+            bool wait=response.Headers.Contains("Retry-After");
+            if(trace!=null){
+                trace.Http=status;trace.RetryAfter=wait;
+                trace.Code=wait?"RETRY_AFTER":response.IsSuccessStatusCode?"INVALID_RESPONSE":"HTTP_"+status;
+                if((wait||!response.IsSuccessStatusCode)&&status is not (400 or 422)){
+                    // Observe only the bounded envelope, never dispatch a retry from these statuses.
+                    try{trace.Shape=(await RejectionHint(response.Content,timeout.Token)).Shape;}
+                    catch(OperationCanceledException) when(!ct.IsCancellationRequested){trace.Shape="TIMEOUT";}
+                    ct.ThrowIfCancellationRequested();
+                }
+            }
             if(status==429)throw new ApiProblem("HTTP 429 · Đã dừng vì giới hạn tần suất. "+Retry(response),true);
             if(status==401)throw new ApiProblem(login?"HTTP 401 · Kiểm tra tài khoản và quyền Webservice.":"HTTP 401 · Phiên hết hạn hoặc bị từ chối. Hãy đăng nhập lại.",true);
             if(status==403)throw new ApiProblem("HTTP 403 · Kiểm tra quyền Webservice, MST và IP được phép.",true);
@@ -320,16 +382,27 @@ internal sealed class ViettelApiClient : IDisposable
             bool list=primary||path.StartsWith(Service+"getInvoicesAll/",StringComparison.Ordinal);
             if(list&&status is 400 or 422){
                 string hint;
-                bool check=false,tooLong=false;
-                try{(hint,check,tooLong)=await RejectionHint(response.Content,timeout.Token);}
+                bool check=false,tooLong=false,manual=false;
+                string shape="TIMEOUT";
+                try{(hint,check,tooLong,manual,shape)=await RejectionHint(response.Content,timeout.Token,trace);}
                 catch(OperationCanceledException) when(!ct.IsCancellationRequested){hint=UnknownListError;}
                 ct.ThrowIfCancellationRequested();
-                bool allow=status==400&&!response.Headers.Contains("Retry-After");
-                throw new ApiProblem($"HTTP {status} · "+hint,true){
+                if(trace!=null)trace.Shape=shape;
+                bool allow=status==400&&!wait;
+                string reason=wait?"RETRY_AFTER":status==422?"INVALID_422":tooLong?"RANGE":
+                    check?"LIST_CHECK":manual?"OPAQUE_DATA":"STOP_UNCLASSIFIED_OR_DENIED";
+                string waitNote=wait?" Tạm dừng theo Retry-After.":"";
+                if(trace!=null)trace.Code=reason;
+                string tag=reason+"/"+shape;
+                string stamp=DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromHours(7)).ToString("dd/MM/yyyy HH:mm:ss zzz",CultureInfo.InvariantCulture);
+                throw new ApiProblem($"HTTP {status} · {tag} · {stamp} · "+hint+waitNote,true){
+                    ListClass=tag,
                     ListRejected=true,CanCheckList=allow&&primary&&check,
+                    ManualOnly=allow&&!primary&&manual,
                     CanSplitPeriod=allow&&(tooLong||!primary&&check)
                 };
             }
+            if(wait)throw new ApiProblem($"HTTP {status} · Dừng theo Retry-After. "+Retry(response),true);
             if(!response.IsSuccessStatusCode)throw new ApiProblem($"HTTP {status} · "+(status>=500?"Máy chủ Viettel gặp lỗi.":"Yêu cầu bị từ chối. Kiểm tra kỳ và quyền API."),login);
             if(response.Content.Headers.ContentType?.MediaType=="text/html")throw new ApiProblem("Viettel trả trang HTML. Kiểm tra phiên và quyền API.",true);
             if(response.Content.Headers.ContentLength>limit)throw new ApiProblem("Phản hồi vượt giới hạn dung lượng.");
@@ -344,7 +417,12 @@ internal sealed class ViettelApiClient : IDisposable
                 }
                 var document=JsonDocument.Parse(data.GetBuffer().AsMemory(0,(int)data.Length),
                     new JsonDocumentOptions{MaxDepth=24,AllowDuplicateProperties=false});
-                try{Validate(document.RootElement,login,list);return document;}
+                try{
+                    if(trace!=null)trace.Shape=ApiListTrace.DataShape(document.RootElement);
+                    Validate(document.RootElement,login,list||path==ControlPath);
+                    if(trace!=null)trace.Code="INCONSISTENT_LIST";
+                    return document;
+                }
                 catch{document.Dispose();throw;}
             }finally{if(login)CryptographicOperations.ZeroMemory(buffer);}
         }

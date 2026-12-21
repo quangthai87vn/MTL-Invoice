@@ -42,12 +42,19 @@ public record Row(string Tax,string Form,string Series,string Number,DateOnly Da
 }
 public sealed record WebFields(bool Publication,int Page,int? Index,string RawId,string RawForm,string Clock,
     string Buyer,string BuyerTax,string Sent,string Code,string Conversion,string Declared,string Report,string Agreement,
-    string Sort,string Warning="");
+    string Sort,string Warning="")
+{
+    // Older API snapshots store only the date in Clock. Keep that field stable.
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? IssueTime {get;init;}
+}
 public record Money(string Currency,decimal? Net,decimal? Vat,decimal? Paid,int Lines);
 public record Bill(Row Identity,Money Amounts,string Reason,string Related,string Kind="",Row? Reference=null);
 public record Product(string Code,string Name,string Unit,decimal? Quantity,decimal? Price,decimal? Amount,string Tax,string Nature);
 public record Preview(string Name,string BuyerTax,List<Product> Items)
 {
+    public string BuyerPerson {get;init;}="";
+    public string BuyerCompany {get;init;}="";
     public string TaxCode {get;init;}="";
     public string TaxReason {get;init;}="NO_MCCQT";
 }
@@ -114,6 +121,7 @@ public static class Files
 }
 public static class Reader
 {
+    internal const string RelatedDocument="Hóa đơn liên quan, chờ P8 hỗ trợ";
     static XElement? One(XElement? el,string name)=>el?.Elements().SingleOrDefault(e=>e.Name.LocalName==name);
     static string Val(XElement? el,string name)
     {
@@ -160,7 +168,11 @@ public static class Reader
             var items=One(b,"DSHHDVu")?.Elements().Where(e=>e.Name.LocalName=="HHDVu").ToArray()??[];
             var client=One(b,"NMua");
             detail=new Preview(Val(client,"Ten") is {Length:>0} n?n:Val(client,"HVTNMHang"),buyer,
-                items.Select(i=>new Product(Val(i,"MHHDVu"),Val(i,"THHDVu"),Val(i,"DVTinh"),Num(i,"SLuong"),Num(i,"DGia"),Num(i,"ThTien"),Val(i,"TSuat"),Val(i,"TChat"))).ToList());
+                items.Select(i=>new Product(Val(i,"MHHDVu"),Val(i,"THHDVu"),Val(i,"DVTinh"),Num(i,"SLuong"),Num(i,"DGia"),Num(i,"ThTien"),Val(i,"TSuat"),Val(i,"TChat"))).ToList()){
+                BuyerCompany=Val(client,"Ten"),
+                BuyerPerson=client?.Elements().Where(x=>x.Name.LocalName=="HVTNMHang"&&!x.HasElements)
+                    .Select(x=>x.Value.Trim()).FirstOrDefault()??""
+            };
             // Only a sibling on this exact invoice. Never take a lookup code or a code from a signed attachment.
             if(doc.Parent is { } invoice && invoice.Name.LocalName=="HDon"){
                 var tags=invoice.Elements().Where(x=>x.Name.LocalName=="MCCQT").ToArray();
@@ -181,7 +193,7 @@ public static class Reader
             var rel=string.Join(" ",new[]{"TCHDon","KHMSHDCLQuan","KHHDCLQuan","SHDCLQuan","NLHDCLQuan","KHMSHDon","KHHDon","SHDon","NLap"}.Select(k=>Val(refEl,k))
                 .Where(v=>Regex.IsMatch(v,@"^[\dA-Za-z/.-]{1,48}$"))).Trim();
             if(refEl!=null || Val(h,"TCHDon") is "2" or "3" || Regex.IsMatch(Val(h,"THDon"),"điều chỉnh|thay thế",RegexOptions.IgnoreCase))
-                reasons.Add("Hóa đơn liên quan, chờ P8 hỗ trợ");
+                reasons.Add(RelatedDocument);
             var nature=Val(refEl,"TCHDon") is {Length:>0} type?type:Val(h,"TCHDon");
             var kind=nature switch{"2"=>"Thay thế","3"=>"Điều chỉnh",_=>Val(h,"THDon")};
             if(kind=="")kind=refEl==null?"Hóa đơn":"Liên quan";

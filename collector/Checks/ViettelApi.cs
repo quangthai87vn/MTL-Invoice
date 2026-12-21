@@ -28,7 +28,7 @@ partial class Program
     };
     sealed class FakeViettel(int count,string scenario,CancellationTokenSource cancel):HttpMessageHandler
     {
-        public int Calls,Login,List,XmlCount,PdfCount;
+        public int Calls,Login,List,XmlCount,PdfCount,Control;
         public List<(DateOnly Start,DateOnly End,int Page,bool Confirm)> Queries {get;}=[];
         public bool Closed;
         public string? Failed;
@@ -71,6 +71,30 @@ partial class Program
                 return Reply(new{access_token=TokenMarker});
             }
             Require(cookie=="access_token="+TokenMarker&&!request.Headers.Contains("Authorization"),"cookie");
+            bool mixedYear=scenario.StartsWith("yearAll");
+            Dictionary<string,object?> AnnualItem(int n){
+                var item=SampleItem(n);
+                item["issueDate"]=YearDay(n).ToString("yyyy-MM-dd");
+                item["state"]=1;
+                item["adjustmentType"]=n is 43 or 55?"3":"1";
+                if(n is 15 or 32 or >58){
+                    item["invoiceNo"]="C26TAA";
+                    item["invoiceNumber"]=-n;
+                }
+                return item;
+            }
+            if(mixedYear&&uri==api+"getListInvoiceDataControl"){
+                Require(++Control==1&&names.SequenceEqual(new[]{"fromDate","supplierTaxCode","toDate"})&&
+                    obj.GetProperty("supplierTaxCode").GetString()==Tax&&obj.GetProperty("fromDate").GetString()=="01/01/2026"&&
+                    obj.GetProperty("toDate").GetString()=="21/12/2026","independent report scope");
+                var controlRows=Enumerable.Range(1,61).Select(AnnualItem).ToArray();
+                if(scenario=="yearAllChanged")controlRows[7]["total"]=999m;
+                if(scenario=="yearAllDuplicate")controlRows[60]=AnnualItem(1);
+                if(scenario=="yearAllForeign")controlRows[60]["supplierTaxCode"]="0000000002";
+                if(scenario=="yearAllDenied")return Reply(new{errorCode="DENIED",description=PasswordMarker},403);
+                if(scenario=="yearAllExtra"){controlRows[60]["invoiceNo"]="1C26TAA"+R(61).Number;controlRows[60]["invoiceNumber"]=R(61).Number;}
+                return Reply(new{errorCode=(string?)null,totalRows=61,invoices=controlRows});
+            }
             if(scenario.StartsWith("year")&&(uri==api+"getInvoices/"+Tax||uri==api+"getInvoicesAll/"+Tax)){
                 List++;
                 bool confirm=uri==api+"getInvoicesAll/"+Tax;
@@ -79,13 +103,32 @@ partial class Program
                 int page=obj.GetProperty("pageNum").GetInt32();
                 Require(start.Year==2026&&start.Month==end.Month&&start<=end&&end<=new DateOnly(2026,12,21)&&
                     obj.GetProperty("rowPerPage").GetInt32()==20&&page>=1&&XmlCount+PdfCount==0,"calendar scope");
-                Require(!confirm||obj.GetProperty("supplierTaxCode").GetString()==Tax&&obj.GetProperty("adjustmentType").GetString()=="1"
+                if(mixedYear)Require(!obj.TryGetProperty("adjustmentType",out _)&&!obj.TryGetProperty("invoiceType",out _),"no numeric sentinel on wire");
+                Require(!confirm||obj.GetProperty("supplierTaxCode").GetString()==Tax&&(mixedYear||obj.GetProperty("adjustmentType").GetString()=="1")
                     &&!obj.GetProperty("getAll").GetBoolean(),"calendar confirmation");
                 Queries.Add((start,end,page,confirm));
+                if(mixedYear){
+                    if(start.Month<=8&&scenario=="yearAllAmbiguous")return Reply(new{code=400,message="BAD_REQUEST",data=(string?)null},400);
+                    if(start.Month<=8)return Reply(new{errorCode=(string?)null,code=400,message="NOT_FOUND_DATA",data="Không tìm thấy bản ghi"},400);
+                    var monthly=Enumerable.Range(1,58).Where(n=>YearDay(n).Month==start.Month).Select(AnnualItem).ToArray();
+                    return Reply(new{errorCode=(string?)null,totalRows=monthly.Length,invoices=monthly.Skip((page-1)*20).Take(20)});
+                }
                 bool whole=start.Day==1&&end.Day==31;
-                if(start.Month==8&&scenario is not ("yearFixed" or "yearSwap")){
+                if(start.Month==8&&scenario is not ("yearFixed" or "yearSwap" or "yearEmptyAugust")){
                     if(scenario=="yearPage"&&page==2)return Reply(new{code=400,message="BAD_REQUEST",data=(string?)null},400);
                     if(scenario=="yearDuration"&&whole)return Reply(new{code=400,message="DATE_RANGE_TOO_LONG"},400);
+                    if(scenario=="yearClipped")return Reply(new{code=400,message="BAD_REQUEST",data=confirm?"Dữ liệu trả về QX":null},400);
+                    if(confirm&&scenario=="year401")return Reply(new{data=TokenMarker},401);
+                    if(confirm&&scenario=="year403")return Reply(new{data=PasswordMarker},403);
+                    if(confirm&&scenario=="yearCaptcha")return Reply(new{code=400,message="BAD_REQUEST",data="Captcha "+PasswordMarker},400);
+                    if(confirm&&scenario=="yearOpaque")return Reply(new{code=400,message="BAD_REQUEST",data="Dữ liệu trả về QX"},400);
+                    if(confirm&&scenario=="yearOpaqueWait"){
+                        var reply=Reply(new{code=400,message="BAD_REQUEST",data="Dữ liệu trả về QX"},400);
+                        reply.Headers.RetryAfter=new(TimeSpan.FromSeconds(30));
+                        return reply;
+                    }
+                    if(confirm&&scenario=="yearNested")return Reply(new{code=400,message="BAD_REQUEST",data=new{detail=TokenMarker}},400);
+                    if(confirm&&scenario=="yearChallenge")return Reply(new{code=400,message="BAD_REQUEST",data="Dữ liệu trả về QX",otpRequired=true},400);
                     if(confirm&&scenario=="yearForbidden")return Reply(new{message="Không có quyền"},400);
                     if(confirm&&scenario=="yearBusy")return Reply(new{},429);
                     if(confirm&&scenario=="yearCancel"){cancel.Cancel();ct.ThrowIfCancellationRequested();}
@@ -100,7 +143,8 @@ partial class Program
                 if(scenario=="yearTail"&&start.Month<=8)
                     return Reply(new{code=400,message="INVOICE_NOT_FOUND",data="Không có hóa đơn"},400);
                 Require(!confirm,"unexpected confirmation");
-                var batch=Enumerable.Range(1,count).Where(n=>(scenario!="yearSwap"||n<=59)&&YearDay(n)>=start&&YearDay(n)<=end).ToArray();
+                var batch=Enumerable.Range(1,count).Where(n=>(scenario!="yearSwap"||n<=59)&&
+                    (scenario!="yearEmptyAugust"||YearDay(n).Month!=8)&&YearDay(n)>=start&&YearDay(n)<=end).ToArray();
                 var part=batch.Skip((page-1)*20).Take(20).Select(n=>{
                     var item=SampleItem(n);
                     item["issueDate"]=YearDay(n).ToString("yyyy-MM-dd");
@@ -172,6 +216,14 @@ partial class Program
                     return Reply(new{errorCode=(string?)null,totalRow=List==1?7:13,invoices=batch});
                 }
                 switch(scenario){
+                    case "primaryWarning":return Reply(new{errorCode=(string?)null,warning=new{message=PasswordMarker},totalRow=0,invoices=Array.Empty<object>()});
+                    case "primaryWrongTotal":return Reply(new{errorCode=(string?)null,totalRows="garbage",invoices=Array.Empty<object>()});
+                    case "primaryConflict":return Reply(new{errorCode=(string?)null,totalRow=0,totalRows=1,invoices=Array.Empty<object>()});
+                    case "nestedSuccess":return Reply(new{errorCode=(string?)null,data=new{error=TokenMarker},totalRow=0,invoices=Array.Empty<object>()});
+                    case "primaryWait":{
+                        var reply=Reply(new{errorCode=(string?)null,totalRow=0,invoices=Array.Empty<object>()});
+                        reply.Headers.RetryAfter=new(TimeSpan.FromSeconds(10));return reply;
+                    }
                     case "mixedAccess400":return Reply(new{code=400,message="INVOICE_NOT_FOUND",data="Không có quyền tra cứu "+TokenMarker},400);
                     case "challenge400":return Reply(new{code=400,message="BAD_REQUEST",data="Không tìm thấy hóa đơn",otpRequired=true},400);
                     case "range400":return Reply(new{code=400,message="BAD_REQUEST",data="Khoảng thời gian không hợp lệ "+TokenMarker},400);
@@ -202,11 +254,26 @@ partial class Program
                     case "unavailable":items[0]["state"]=0;items[1]["state"]=1;break;
                     case "duplicate":items.Add(SampleItem(1));break;
                     case "conflict":items.Add(SampleItem(1));items.Last()["total"]=109;break;
+                    case "reasons":
+                        items[0].Remove("supplierTaxCode");
+                        items[1].Remove("templateCode");
+                        items[2]["templateCode"]="01GTKT0/001";
+                        items[3]["invoiceNo"]="AA/20E0000001";
+                        items[4]["invoiceSeri"]="C26TBB";
+                        items[5]["invoiceNumber"]="00000082";
+                        items[6]["state"]=2;
+                        items.Add(SampleItem(8));
+                        items.Add(SampleItem(9));items.Last()["total"]=120;
+                        break;
+                    case "wrongFilter":items[0]["adjustmentType"]="3";break;
+                    case "thirteen":items[12].Remove("templateCode");break;
                     case "missing":items[0].Remove("supplierTaxCode");items[1].Remove("templateCode");items[2].Remove("invoiceNo");break;
                     case "foreign":items.Last()["supplierTaxCode"]="0000000001";break;
                     case "sparse":foreach(string k in new[]{"invoiceNumber","invoiceSeri","issueDate","buyerName","buyerTaxCode","currency","total"})items[0].Remove(k);break;
                 }
                 var part=items.Skip(scenario=="repeatPage"?0:(page-1)*20).Take(20).ToArray();
+                if(scenario=="primaryPlural")return Reply(new{errorCode=(string?)null,description=(string?)null,totalRows=items.Count,invoices=part});
+                if(scenario=="bothTotals")return Reply(new{errorCode=(string?)null,totalRow=items.Count,totalRows=items.Count.ToString(),invoices=part});
                 if(scenario=="noTotal")return Reply(new{errorCode=(string?)null,invoices=part});
                 if(scenario=="laterEmpty"&&page==2)return Reply(new{code=400,message="INVOICE_NOT_FOUND",data="Hóa đơn không tồn tại"},400);
                 if(scenario=="truncated"&&page==2)part=[];
@@ -218,6 +285,7 @@ partial class Program
             int n=scenario=="shortNo"?1:int.Parse(no[7..]);
             Require(no==(scenario=="shortNo"?"C26TAA1":"1C26TAA"+R(n).Number)&&n<=count,"raw invoiceNo");
             var xmlRow=scenario switch{
+                "yearGapFile"=>R(n) with{Date=new(2026,8,16)},
                 _ when scenario.StartsWith("year")=>R(n) with{Date=YearDay(n)},
                 _ when scenario.StartsWith("verify")=>R(n) with{Date=new(2026,12,21)},
                 "oneDay"=>R(n) with{Date=new(2026,12,18)},
@@ -235,6 +303,8 @@ partial class Program
             if(scenario=="partial"&&pdf&&n<=2)return Reply(new{errorCode="NOT_FOUND",description=PasswordMarker});
             if(scenario=="base64"&&!pdf)return Reply(new{errorCode=(string?)null,fileToBytes="%%BAD"});
             if(scenario=="wrongpdf"&&pdf)return Reply(new{errorCode=(string?)null,invoiceNo="1C26TAA99",fileToBytes=ProbePdf()});
+            var relation=mixedYear&&n is 43 or 55?
+                $"<TTHDLQuan><TCHDon>1</TCHDon><KHMSHDCLQuan>1</KHMSHDCLQuan><KHHDCLQuan>C26TAA</KHHDCLQuan><SHDCLQuan>{n-1}</SHDCLQuan><NLHDCLQuan>{YearDay(n-1):yyyy-MM-dd}</NLHDCLQuan></TTHDLQuan>":"";
             byte[] data=pdf?scenario=="fakepdf"?"%PDF-1.7\n<html>login</html>%%EOF"u8.ToArray():ProbePdf():scenario switch{
                 "wrongtax"=>Zip(("x.xml",Xml(R(n) with{Tax="0000000002"}))),
                 "wrongkey"=>Zip(("x.xml",Xml(R(n+1)))),
@@ -242,7 +312,7 @@ partial class Program
                 "traversal"=>Zip(("../x.xml",Xml(R(n)))),
                 "nested"=>Zip(("file.xml",Zip(("x.xml",Xml(R(n)))))),
                 "dtd"=>Zip(("x.xml","<!DOCTYPE x [<!ENTITY x 't'>]><x/>"u8.ToArray())),
-                _=>Zip(("display.xsl","mock"u8.ToArray()),("logo.png",[0,1,2]),("data/x.xml",Xml(xmlRow)))
+                _=>Zip(("display.xsl","mock"u8.ToArray()),("logo.png",[0,1,2]),("data/x.xml",Xml(xmlRow,extra:relation)))
             };
             return Reply(new{errorCode=(string?)null,description=(string?)null,fileName="../../elsewhere",url="https://example.invalid",
                 fileToBytes=scenario=="array"?(object)data.Select(x=>(int)x).ToArray():Convert.ToBase64String(data)});
@@ -272,8 +342,20 @@ partial class Program
         foreach(int n in new[]{0,1,20,21,56}){
             var mock=new FakeViettel(n,"cached",cancel);
             var trial=await new ViettelApiProbe(Tax,root,mock).TestAsync(company.User,Secret(),S.From,S.To,null,default,false);
-            Check(trial.Pairs==Math.Min(n,20)&&trial.Attempts==2*trial.Pairs,"trial "+n);
+            Check(trial.Pairs==Math.Min(n,20)&&trial.Attempts==2*trial.Pairs&&trial.Skipped==0,"trial "+n);
         }
+        var review=company with{Folder=Directory.CreateDirectory(Path.Combine(root,"review")).FullName};
+        using(var audit=review.Open()){
+            async Task<ApiProbeResult> Review()=>await new ViettelApiProbe(Tax,root,new FakeViettel(13,"thirteen",cancel))
+                .CollectAsync(review,audit,Secret(),S.From,S.To,new(),false,null,default);
+            Check(await Review() is {Pairs:12,NewFiles:24,Reused:0},"first 12 selected");
+            var again=await Review();
+            Check(again is {Pairs:12,Skipped:1,Source:13,NewFiles:0,Reused:24,Attempts:0}&&
+                again.Coverage=="12/13 dòng hợp lệ · 12/12 đủ cặp · 1 cần đối chiếu"&&again.Issues.Single().Contains("MISSING_TEMPLATE")&&
+                again.Note.Contains("Bản xuất · 0 mới · 24 có sẵn")&&Directory.GetFiles(review.Exports,"*",SearchOption.AllDirectories).Length==24&&
+                !audit.Get(again.RunId!).Complete&&audit.Bundles(again.RunId!).Single().State=="Gói chưa đủ","cached coverage "+again.Note);
+        }
+        Console.WriteLine("PASS 12/13 selected, 12/12 pairs, 1 located rejection, 24 cached, no new copies, incomplete ZIP");
         var connect=new FakeViettel(56,"cached",cancel);
         var check=await new ViettelApiProbe(Tax,root,connect).TestAsync(company.User,Secret(),S.From,S.To,null,default,true);
         Check(check.Source==20&&connect.List==1&&check.Attempts==0&&!Directory.Exists(company.Root),"connect only");
@@ -316,7 +398,7 @@ partial class Program
             company=repair;
             var initial=await Download(db,"board");
             var single=await Download(db,"cached",initial.RunId,R(3).Key);
-            Check(single is {Pairs:1,Attempts:1}&&single.Rows.Single().Xml=="Có sẵn"&&single.Rows[0].Pdf=="Mở PDF","single PDF "+single.Step);
+            Check(single is {Pairs:1,Attempts:1,Skipped:0}&&single.Rows.Single().Xml=="Có sẵn"&&single.Rows[0].Pdf=="Mở PDF","single PDF "+single.Step);
             var rest=await Download(db,"cached",initial.RunId);
             Check(rest is {Pairs:56,Attempts:3}&&db.History().Count==1&&db.AuditRun(db.Get(initial.RunId!)).Packed==56,"remaining "+rest.Step);
             var named=await Download(db,"cached",original:true);
@@ -324,32 +406,89 @@ partial class Program
         }
         Console.WriteLine("PASS connection + trial 0/1/20/21/56, 52 pairs, 54 Excel, 16 last page, 108 copies, collisions, retry PDF then 3 missing, original names");
     }
+    static async Task AllGroupsChecks(string root){
+        var company=new ApiCompany("Mô phỏng nhiều nhóm",Tax,"sim-user",Directory.CreateDirectory(Path.Combine(root,"allGroups")).FullName);
+        using var db=company.Open();
+        foreach(var mode in new[]{"yearAll","yearAllForeign","yearAllDenied","yearAllExtra","yearAllAmbiguous","yearAllChanged","yearAllDuplicate"}){
+            using var cancel=new CancellationTokenSource();
+            using var password=new SecureString();
+            foreach(char ch in PasswordMarker)password.AppendChar(ch);
+            var fake=new FakeViettel(61,mode,cancel);
+            var result=await new ViettelApiProbe(Tax,root,fake).CollectAsync(company,db,password,new(2026,1,1),new(2026,12,21),
+                new(0,0),false,null,cancel.Token);
+            Check(fake.Failed==null&&fake.Closed&&fake.Login==1&&fake.Control==1&&fake.List==25,mode+" "+fake.Failed+" "+result.Step);
+            Check(result is {Stopped:false,Source:58,Skipped:2,Pairs:56,Total:null}&&
+                result.Issues.Count(i=>i.StartsWith("NEGATIVE_NUMBER_NO_SUFFIX"))==2&&
+                result.Unconfirmed.SequenceEqual(new[]{new ApiPeriod(new(2026,1,1),new(2026,8,31))})&&
+                !db.Get(result.RunId!).Complete&&db.Rows(result.RunId!).Count(r=>r.Status=="Hóa đơn thay thế")==2&&
+                result.Attempts==(mode=="yearAll"?112:0)&&!result.Note.Contains(PasswordMarker),mode+" archive and cache");
+            if(mode=="yearAll"){
+                var audit=db.AuditRun(db.Get(result.RunId!));
+                Check(audit.Items.Count(x=>x.Entry.ImportOnly)==2&&audit.Items.Count(x=>x.Entry.Replaced)==2&&
+                    audit.Items.All(x=>!x.NeedsAttention&&x.Facts.Sent.Unavailable&&x.MissingXmlCode)&&
+                    audit.Packed==54&&audit.ZipVerified,"verified related XML must stay outside import ZIP without download error");
+                var replacement=audit.Items.First(x=>x.Entry.ImportOnly);
+                Check((replacement with{HasPdf=false}).NeedsAttention&&
+                    (replacement with{Entry=replacement.Entry with{ImportOnly=false}}).NeedsAttention,"real errors on replacement remain visible");
+            }
+            Check(result.MatchedNumbered==(mode=="yearAll")&&result.DownloadMatched==result.MatchedNumbered&&
+                (db.Get(result.RunId!).State==ApiSettings.MatchedState)==result.MatchedNumbered&&
+                result.Diagnostics.Contains("NoRecords=True")==(mode!="yearAllAmbiguous"),mode+" no false full-period claim");
+            Check(result.Diagnostics.Contains("getListInvoiceDataControl")&&!result.Diagnostics.Contains(Tax)&&
+                (mode switch{
+                    "yearAll"=>result.Note.Contains("56/56 khóa")&&result.Note.Contains("5 dòng số âm"),
+                    "yearAllExtra"=>result.Note.Contains("1 khóa khác cần tra"),
+                    "yearAllAmbiguous" or "yearAllChanged" or "yearAllDuplicate"=>result.Diagnostics.Contains("COMPARE_ONLY"),
+                    _=>result.Diagnostics.Contains("CONTROL_UNAVAILABLE")&&!result.Note.Contains("56/56 khóa")
+                }),mode+" reconciliation");
+        }
+        Console.WriteLine("PASS numbered reconciliation, ambiguous 400, changed total, duplicate report, linked replacement and original, absent API fields");
+        Console.WriteLine("PASS all groups, 58 source rows, 2 negative numbers, 56 pairs, 2 replacements, 61 control rows, extra key, seller mismatch, denial and reuse");
+    }
+
     // Four recent months supply 58 records before the first request for August.
     static DateOnly YearDay(int n)=>new(2026,n switch{<=11=>12,<=24=>11,<=46=>10,<=58=>9,<=80=>8,_=>7},n==80?16:n==79?17:12);
     static async Task AnnualChecks(string root){
         var company=new ApiCompany("Kỳ mô phỏng",Tax,"sim-user",Directory.CreateDirectory(Path.Combine(root,"annual")).FullName);
         using var db=company.Open();
-        async Task<ApiProbeResult> Read(string mode,string? retry=null,bool august=false,string? key=null){
+        async Task<ApiProbeResult> Read(string mode,string? retry=null,bool august=false,string? key=null,ApiPeriod? gap=null){
             using var cancel=new CancellationTokenSource();
             var fake=new FakeViettel(81,mode,cancel);
             using var password=new SecureString();
             foreach(char ch in PasswordMarker)password.AppendChar(ch);
             var probe=new ViettelApiProbe(Tax,root,fake);
-            var result=await probe.CollectAsync(company,db,password,august?new(2026,8,1):new(2026,1,1),
-                august?new(2026,8,31):new(2026,12,21),new(),false,null,cancel.Token,retry,key);
+            var result=await probe.CollectAsync(company,db,password,mode=="yearClipped"?new(2026,8,2):august?new(2026,8,1):new(2026,1,1),
+                august?new(2026,8,31):new(2026,12,21),new(),false,null,cancel.Token,retry,key,leaveUnconfirmed:gap);
             Check(fake.Failed==null&&fake.Closed&&fake.Login==1&&fake.List==fake.Queries.Count&&fake.List<=30,mode+" "+fake.Failed+" "+result.Step);
+            var trace=result.Diagnostics;
+            Check(trace.Split(Environment.NewLine,StringSplitOptions.RemoveEmptyEntries).Length==fake.List&&
+                new[]{"+07:00","API r5.4.1","baseSHA=","invoiceType=0","adjustmentType=1","HTTP=","Retry-After=","data=","class=","CanCheckList=","CanSplitPeriod=","AllowPartial=","mode=","decision="}.All(trace.Contains)&&
+                !new[]{Tax,TokenMarker,PasswordMarker,"sim-user","QX","Người mua","Cookie",company.Folder}.Any(trace.Contains),"redacted list trace "+mode);
             var primary=fake.Queries.Where(q=>!q.Confirm&&q.Page==1).ToArray();
-            if(!result.Stopped){
+            if(gap!=null){
+                Check(fake.Queries.All(q=>q.Start.Month!=8)&&primary.Select(q=>q.Start.Month)
+                    .SequenceEqual(Enumerable.Range(1,12).Reverse().Where(x=>x!=8)),"exact coverage outside manual gap");
+            }else if(!result.Stopped){
                 Check(primary.Select(q=>q.Start.Month).Distinct().SequenceEqual(Enumerable.Range(1,12).Reverse()),"scan past 400");
-                Check(primary.Count(q=>q.Start.Month==8)==(mode=="yearFixed"?1:3),"bounded split");
-                if(mode!="yearFixed")Check(primary.Any(q=>q.Start.Day==17&&q.End.Day==31)&&primary.Any(q=>q.End.Day==16),"inclusive halves");
+                Check(primary.Count(q=>q.Start.Month==8)==(mode is "yearFixed" or "yearEmptyAugust"?1:3),"bounded split");
+                if(mode is not ("yearFixed" or "yearEmptyAugust"))Check(primary.Any(q=>q.Start.Day==17&&q.End.Day==31)&&primary.Any(q=>q.End.Day==16),"inclusive halves");
                 if(mode=="yearTail")Check(primary.Length==14,"no repeated splits");
             }
             return result;
         }
-        foreach(string mode in new[]{"yearBusy","yearWait","yearForbidden","yearCancel","yearPage","yearSeller"}){
+        var refused=await Read("yearOpaque");
+        var augustGap=new ApiPeriod(new(2026,8,1),new(2026,8,31));
+        Check(refused is {Stopped:true,Attempts:0,Source:null,RunId:null}&&refused.OptionalGap==augustGap&&
+            refused.Step.Contains("58 dòng")&&refused.Step.Contains("LIST_CHECK/DATA_NULL")&&refused.Step.Contains("OPAQUE_DATA/DATA_STRING")&&!refused.Step.Contains("QX")&&
+            db.History().Count==0,"unclassified second 400 must stop and offer an explicit fresh run");
+        Check(refused.Diagnostics.Contains("month=5/12 page=1 provisional=58")&&refused.Diagnostics.Contains("decision=CHECK_LIST")&&
+            refused.Diagnostics.Contains("decision=STOP_OFFER_OTHER_MONTHS")&&!refused.Diagnostics.Contains("baseSHA=unknown"),"diagnose pre-history");
+        Check((await Read("yearOpaque",august:true)).OptionalGap==null,"one month cannot offer itself as a gap");
+        foreach(string mode in new[]{"yearClipped","year401","year403","yearCaptcha","yearBusy","yearWait","yearForbidden","yearCancel","yearPage","yearSeller","yearChallenge","yearOpaqueWait","yearNested"}){
             var bad=await Read(mode);
-            Check(bad is {Stopped:true,Attempts:0,RunId:null,Source:null}&&db.History().Count==0,mode+" must stop before downloading");
+            if(mode=="yearNested")Check(bad.Step.Contains("DATA_OBJECT")&&!bad.Step.Contains(TokenMarker),"no nested content");
+            if(mode=="yearOpaqueWait")Check(bad.Step.Contains("RETRY_AFTER"),"retry header takes priority");
+            Check(bad is {Stopped:true,Attempts:0,RunId:null,Source:null,OptionalGap:null}&&db.History().Count==0,mode+" must stop before downloading");
         }
         Check(await Read("yearGap",august:true) is {Stopped:true,Source:null,RunId:null,ListRejected:true,Unconfirmed.Length:1}
             &&db.History().Count==0,"unverified August must not create empty run");
@@ -359,6 +498,11 @@ partial class Program
             partial.Unconfirmed[0]==new ApiPeriod(new(2026,8,1),new(2026,8,31))&&old.State==ApiSettings.PartialState&&
             !old.Complete&&!db.AuditRun(old).Known&&old.Note.Contains("01/08/2026")&&db.Bundles(old.Id).Single().State=="Gói chưa đủ",
             "retain July and Sep-Dec, mark gap "+partial.Step+" "+partial.Note);
+        var package=db.Full(db.Bundles(old.Id).Single().Folder);
+        var manifest=JsonSerializer.Deserialize<Manifest>(File.ReadAllBytes(Path.Combine(package,"manifest.json")))!;
+        Check(!manifest.ListVerified&&manifest.Status=="Gói chưa đủ"&&manifest.Note.Contains("01/08/2026")&&Packages.Verify(package)==59,"partial manifest");
+        var canceled=await Read("yearCancel",old.Id,key:db.Rows(old.Id).First().Key);
+        Check(canceled.Stopped&&canceled.Diagnostics.Contains("decision=CANCEL")&&db.Get(old.Id)==old,"repair cancellation");
         var swapped=await Read("yearSwap",old.Id,key:db.Rows(old.Id).First(r=>r.Date.Month==12).Key);
         Check(swapped is {Stopped:true,Attempts:0,Source:59}&&swapped.Step.Contains("Tra lại cả kỳ")&&db.Get(old.Id)==old,
             "same row count with July replaced by August must not certify a partial run");
@@ -374,6 +518,39 @@ partial class Program
         }
         var tail=await Read("yearTail");
         Check(tail is {Pairs:58,Attempts:0}&&tail.Unconfirmed.Single()==new ApiPeriod(new(2026,1,1),new(2026,8,31)),"consecutive gaps");
+        var manual=await Read("yearOpaque",gap:augustGap);
+        Check(manual is {Stopped:false,Source:59,Total:null,Pairs:59,Attempts:0,OptionalGap:null}&&
+            manual.Unconfirmed.SequenceEqual(new[]{augustGap})&&db.Get(manual.RunId!) is {Complete:false,State:ApiSettings.PartialState}
+            &&db.Bundles(manual.RunId!).Single().State=="Gói chưa đủ","manual gap must never certify a full year");
+        var snapshot=db.Get(manual.RunId!);
+        var one=await Read("yearEmptyAugust",manual.RunId,key:db.Rows(manual.RunId!).First().Key);
+        Check(one is {Stopped:false,Pairs:1,Skipped:0,StillPartial:true,Total:null}&&one.Unconfirmed.SequenceEqual(new[]{augustGap})&&db.Get(manual.RunId!)==snapshot&&
+            !db.AuditRun(db.Get(manual.RunId!)).Known,"one repaired pair must not erase the original gap");
+        var recovered=await Read("yearFixed",manual.RunId);
+        Check(recovered is {Source:81,Pairs:81,Unconfirmed.Length:0}&&recovered.RunId!=manual.RunId&&
+            db.Get(recovered.RunId!).Complete&&!db.Get(manual.RunId!).Complete,"fresh verification after manual gap");
+        var side=company with{Folder=Directory.CreateDirectory(Path.Combine(root,"xml-dates")).FullName};
+        using(var archive=side.Open()){
+            async Task<ApiProbeResult> FileDay(bool fillCache){
+                using var cts=new CancellationTokenSource();
+                var fake=new FakeViettel(1,"yearGapFile",cts);
+                using var secret=new SecureString();
+                foreach(var c in PasswordMarker)secret.AppendChar(c);
+                var result=await new ViettelApiProbe(Tax,root,fake).CollectAsync(side,archive,secret,
+                    new(2026,1,1),new(2026,12,21),new(),false,null,cts.Token,leaveUnconfirmed:fillCache?null:augustGap);
+                Check(fake.Failed==null&&result.RunId!=null,result.Step);
+                return result;
+            }
+            var fresh=await FileDay(false);
+            Check(fresh is {Xml:0,Pdf:0,Attempts:1}&&fresh.Rows.Single().Reason.Contains("chưa xác nhận"),"exclude fresh XML by creation day");
+            var valid=await FileDay(true);
+            Check(valid.Pairs==1,"XML day differs from issue date outside the skipped run");
+            var cached=await FileDay(false);
+            Check(cached is {Xml:0,Pdf:0,Attempts:0}&&cached.Rows.Single().Reason.Contains("có sẵn")&&
+                new[]{fresh,cached}.All(x=>archive.Check(archive.Get(x.RunId!)).All(e=>!e.Ready)&&
+                    archive.Bundles(x.RunId!).Count==0&&archive.ExportCopies(side,x.RunId!,default) is {Written:0,Existing:0}),"exclude cached XML by creation day");
+        }
+        Console.WriteLine("PASS yearOpaque stop before history, consent skips August only, no masked warnings, no secrets, UTC+7 by page, partial manifest, canceled repair and fresh/cached XML dates");
         Console.WriteLine("PASS annual API 58 before August, continue July, 59 partial pairs, retry 22 only, 81 verified, split pages, 8-month gap");
         Console.WriteLine("PASS annual API stops for permissions, 429, Retry-After, cancellation, seller and later page errors");
     }
@@ -541,6 +718,12 @@ partial class Program
         Check(await Run(1,"filters") is {Pairs:1},"type and adjustment");
         var shortNo=await Run(1,"shortNo");
         Check(shortNo is {Pairs:1,Attempts:2}&&shortNo.Rows[0].Number=="C26TAA1","minimal invoiceNo with padded XML number");
+        var timed=JsonSerializer.SerializeToElement(SampleItem(1));
+        Check(ApiSample.ReadIssueTime(timed,new(2026,5,13))=="03:00:00"&&
+            ApiSample.ReadIssueTime(JsonSerializer.SerializeToElement(new {issueDateStr="2026-12-21T03:20:00Z"}),new(2026,12,21))=="10:20:00"&&
+            ApiSample.ReadIssueTime(JsonSerializer.SerializeToElement(new {issueDate="2026-12-21"}),new(2026,12,21))==null,
+            "VN time or absent, never infer from date");
+        Console.WriteLine("PASS issue clock Vietnam offset, UTC string, missing time");
         var periods=ApiSample.Months(new(2023,12,30),new(2024,3,2)).ToArray();
         Check(periods.Length==4&&periods[0].End==new DateOnly(2024,3,2)&&periods[^1].Start==new DateOnly(2023,12,30)&&
             periods[1].End==new DateOnly(2024,2,29)&&periods.Zip(periods.Skip(1)).All(p=>p.Second.End.AddDays(1)==p.First.Start),"calendar edges");
@@ -554,8 +737,14 @@ partial class Program
         Console.WriteLine("PASS v2.55 Accept, date/type/state filters, 353 days split 7+13, 12 empty months, leap day, conflicts, second-month halt, HTTP 400/422/200 redaction, single-day XML + PDF");
         foreach(var bad in new[]{"truncated","repeatPage","unstable"})
             Check(await Run(36,bad) is {Stopped:true,Attempts:0,Rows.Length:0},bad);
+        Check(await Run(11,"primaryPlural") is {Pairs:11,Total:11,Stopped:false},"getInvoices returns totalRows, 11 rows");
+        Check(await Run(0,"primaryPlural") is {Source:0,Total:0,Stopped:false},"getInvoices plural, explicit zero");
+        Check(await Run(21,"primaryPlural") is {Pairs:21,Total:21,Stopped:false},"getInvoices plural pagination");
+        Check(await Run(7,"bothTotals") is {Pairs:7,Total:7,Stopped:false},"equal totals");
+        Console.WriteLine("PASS getInvoices totalRow or totalRows, primary 11, zero and 21 over two pages, both consistent");
         Check(await Run(40,"noTotal") is {Pairs:40,Total:null},"unknown total with empty last page");
         await AnnualChecks(root);
+        await AllGroupsChecks(root);
         await ArchiveChecks(root);
         await LedgerChecks(root);
         var partial=await Run(20,"partial");
@@ -567,6 +756,17 @@ partial class Program
         Check(await Run(2,"unavailable") is {Pairs:1,Skipped:1,Attempts:2},"state=1 only if supplied");
         Check(await Run(3,"duplicate") is {Pairs:3,Skipped:1},"duplicate");
         Check(await Run(3,"conflict") is {Pairs:2,Skipped:2},"conflict");
+        var reasons=await Run(10,"reasons");
+        Check(reasons is {Source:12,Skipped:10,Pairs:2}&&reasons.Issues.Length==10&&
+            new[]{"MISSING_SELLER","MISSING_TEMPLATE","TEMPLATE_FORMAT","INVOICE_NO_FORMAT","SERIES_PREFIX_MISMATCH",
+               "INVOICE_NUMBER_MISMATCH","STATE_UNAVAILABLE","DUPLICATE","CONFLICT"}.All(code=>reasons.Issues.Any(i=>i.StartsWith(code)))&&
+            reasons.Issues.All(i=>i.Contains("trang 1 · dòng ")),"classify every rejected row "+reasons.Note);
+        foreach(string mode in new[]{"primaryWarning","primaryWrongTotal","primaryConflict","nestedSuccess","primaryWait","wrongFilter"})
+            Check(await Run(1,mode) is {Stopped:true,Attempts:0,OptionalGap:null,Source:null},mode);
+        Console.WriteLine("PASS separate row reasons, AA/20E held, leading zeros preserved, wrong totals, filters and nested warnings blocked");
+        var twelve=await Run(13,"thirteen");
+        Check(twelve is {Source:13,Pairs:12,Skipped:1}&&twelve.Note.Contains("MISSING_TEMPLATE")&&
+            twelve.Note.Contains("trang 1 · dòng 13"),"13 source rows, 12 pairs, locate rejection without buyer data");
         Check(await Run(4,"missing") is {Pairs:1,Skipped:3},"missing");
         Check(await Run(21,"foreign") is {Stopped:true,Attempts:0,Rows.Length:0},"foreign");
         Check((await Run(1,"sparse")).Rows[0] is {Amount:"—",Issued:"—",HasXml:true,HasPdf:true},"sparse");

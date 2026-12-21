@@ -47,8 +47,10 @@ internal partial class ViettelApiDialog : Window
         Body.SizeChanged+=(_,_)=>PanelBody.Height=Math.Max(546,Body.ActualHeight-32);
     }
 
+    void CopyTraceClick(object sender,RoutedEventArgs e)=>ApiTraceClipboard.Copy(CopyTrace);
     internal void Display(ApiProbeResult result)
     {
+        if(result.Finished)ApiTraceClipboard.Bind(CopyTrace,result);
         Status.Text=result.Step;
         Status.Foreground=result.Stopped?Danger:result.Finished&&result.Missing==0&&result.Skipped==0?Ok:(Brush)FindResource("Ink");
         Bar.IsIndeterminate=!result.Finished&&result.Source==null;
@@ -79,6 +81,7 @@ internal partial class ViettelApiDialog : Window
     async void Run(object sender,RoutedEventArgs e)
     {
         if(current!=null)return;
+        ApiTraceClipboard.Bind(CopyTrace,null);
         using var secret=Secret.SecurePassword;
         Secret.Clear();
         string user=LoginName.Text.Trim();

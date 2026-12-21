@@ -9,6 +9,9 @@ namespace Collector;
 public record PageProof(int Pass,string Section,int Page,int Raw,int Keys,int Total,string Digest,string Stamp,string Sort,int Unknown=0);
 public sealed record CheckedRow(Entry Entry,int Position,string Result,string Zip,string Part,string Received,string Origin,string Attempts)
 {
+    public DateOnly? PublicationDay=>Row.Publication?Row.Date:
+        Row.Source=="api"&&DateOnly.TryParseExact(Row.Web?.Clock,"dd/MM/yyyy",System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.None,out var day)?day:null;
     public bool HasPdf {get;init;}
     public TaxFacts Facts {get;init;}=TaxFacts.Empty;
     public string XmlState=>Entry.Verified?"Đã xác minh":Result;
@@ -19,6 +22,10 @@ public sealed record CheckedRow(Entry Entry,int Position,string Result,string Zi
     public string BuyerTax=>Entry.BuyerTax!=""?Entry.BuyerTax:Row.Web?.BuyerTax??"";
     public bool Packed=>Zip=="Đã vào gói";
     public bool Review=>Result=="Cần kiểm tra";
+    public bool MissingXmlCode=>Row.Source=="api"&&Entry.Verified&&Entry.Preview?.TaxReason=="NO_MCCQT"&&Facts.Code.Reason=="NO_MCCQT";
+    public bool NeedsAttention=>Row.Source=="api"
+        ? !HasPdf||!Entry.Verified||Facts.Mismatch||Review&&!Entry.ImportOnly
+        : Review||Missing;
     public bool Missing=>Result is "Thiếu XML" or "Lỗi tải";
     public string How=>Entry.Status switch{"Đã tải"=>"Tải mới","Đã có"=>"Có sẵn",_=>Entry.Reason};
     public decimal? Delta(Func<Money,decimal?> field)=>Row.Listed is {Currency.Length:>0} s && Entry.Amounts is Money a &&
@@ -53,7 +60,9 @@ public record Audit(Run Run,List<CheckedRow> Items,List<Receipt> Outside,List<Pa
         if(row.Entry.Reference is not Row target)return null;
         return Items.SingleOrDefault(i=>i.Row.Key==target.Key&&i.Entry.XmlDate==target.Date&&i.Entry.Preview!=null);
     }
-    public string Summary=>!Known?"Chưa xác định đủ kỳ. "+Run.Note:
+    public string Summary=>Run.Scope.Mode=="Api"&&Run.State==ApiSettings.MatchedState?
+        $"Đã đối soát {Items.Count} hóa đơn có số · {Verified} XML đã xác minh · {Packed} XML trong ZIP · {Items.Count(i=>i.Entry.ImportOnly)} chờ xử lý trước khi nhập.":
+        !Known?"Chưa xác định đủ kỳ. "+Run.Note:
         Items.Count==0?(Raw>0?"Không có hóa đơn phù hợp bộ lọc.":"Không có hóa đơn trong kỳ."):
         Inventory?"Chỉ lập danh sách. Không yêu cầu tải XML hoặc tạo gói.":
         Errors.Length>0?"Gói lỗi. "+Errors[0]:
@@ -115,9 +124,27 @@ public sealed partial class Store
             page.Rows.FirstOrDefault()?.Web?.Sort is {Length:>0} sort?sort:"Thứ tự nguồn",unknown);
         Exec("INSERT INTO batches VALUES($0,$1,$2,0,'PAGE')",id,Guid.NewGuid().ToString("N"),Json(proof));
     }
+    internal static void LinkReplacements(List<Entry> entries){
+        var originals=entries.Select((entry,index)=>(entry,index)).Where(x=>x.entry.Verified)
+            .ToDictionary(x=>x.entry.Row.Key,x=>x.index);
+        var links=entries.Select((entry,index)=>(entry,index))
+            .Where(x=>x.entry.Verified&&x.entry.Row.Status=="Hóa đơn thay thế"&&x.entry.Reference!=null)
+            .GroupBy(x=>x.entry.Reference!.Key);
+        foreach(var group in links){
+            if(group.Count()!=1||!originals.TryGetValue(group.Key,out int index))continue;
+            var (replacement,position)=group.Single();
+            var prior=entries[index];
+            if(prior.XmlDate!=replacement.Reference!.Date||prior.Row.Status!="Nhóm gốc"||
+               prior.Row.Tax!=replacement.Row.Tax||replacement.XmlDate<prior.XmlDate)continue;
+            entries[index]=prior with{Replaced=true};
+            if(replacement.ReplacementCandidate&&prior.Ready)
+                entries[position]=replacement with{ImportOnly=true};
+        }
+    }
     public Audit AuditRun(Run run,Bundle? selected=null)
     {
         var entries=Check(run);
+        if(run.Scope.Mode=="Api")LinkReplacements(entries);
         var pages=Query("SELECT selection FROM batches WHERE run=$0 AND state='PAGE' ORDER BY rowid",r=>JsonSerializer.Deserialize<PageProof>(r.GetString(0))!,run.Id);
         var options=Query("SELECT selection FROM batches WHERE run=$0 AND state='OPTIONS'",r=>JsonSerializer.Deserialize<Options>(r.GetString(0))!,run.Id)
             .FirstOrDefault()??new Options(run.State=="Đã lập danh sách");
