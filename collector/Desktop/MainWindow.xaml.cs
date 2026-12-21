@@ -49,7 +49,9 @@ public partial class MainWindow : Window
         Height=Math.Min(Height,SystemParameters.WorkArea.Height-12);Width=Math.Min(Width,SystemParameters.WorkArea.Width-12);
         profiles=File.Exists(Config)?JsonSerializer.Deserialize<ProfileList>(File.ReadAllBytes(Config))!:new(home,[]);
         ProviderBox.SelectionChanged+=ChangeProvider;ModeBox.SelectionChanged+=ChangeMode;
-        Tax.TextChanged+=(_,_)=>DestinationLabel();
+        Tax.TextChanged+=(_,_)=>{DestinationLabel();UpdateIdentityHeading();};
+        Companies.AddHandler(System.Windows.Controls.Primitives.TextBoxBase.TextChangedEvent,
+            new TextChangedEventHandler((_,_)=>{if(Nav.SelectedIndex==4)Dispatcher.InvokeAsync(UpdateIdentityHeading);}),true);
         var today=TimeZoneInfo.ConvertTimeBySystemTimeZoneId(DateTime.UtcNow,"SE Asia Standard Time");
         From.SelectedDate=new DateTime(today.Year,today.Month,1);To.SelectedDate=today.Date;
         Series.ItemsSource=new[]{"Tất cả"};
@@ -198,6 +200,7 @@ public partial class MainWindow : Window
         Stats.Visibility=TablePanel.Visibility=ViewXml.Visibility=ViewPackage.Visibility=V(board);
         HistoryPanel.Visibility=V(i is 2 or 3);PackagesView.Visibility=V(i==2);Past.Visibility=V(i==3);
         Setup.Visibility=V(i==4);Period.Visibility=V(board);
+        UpdateIdentityHeading();
         if(board)SetFilter(i);
         if(!vm.Busy){vm.Message="";vm.Notify();}
     }
@@ -208,10 +211,10 @@ public partial class MainWindow : Window
     void UpdateActivity(){
         Activity.Visibility=V(vm.Message!="");
         Alert.Text=vm.Message;
-        Pause.Visibility=V(vm.Busy&&running);CancelButton.Visibility=V(vm.Busy&&(running||syncing));
+        Pause.Visibility=V(vm.Busy&&running);CancelButton.Visibility=V(vm.Busy&&(running||syncing||checkingSeller));
         Dismiss.Visibility=V(!vm.Busy);
     }
-    bool running;
+    bool running,checkingSeller;
     void DismissClick(object sender,RoutedEventArgs e){vm.Message="";vm.Notify();}
     void RefreshAudit(object sender,RoutedEventArgs e){vm.Message="";LoadData();}
     void OptionChanged(object sender,RoutedEventArgs e){
@@ -275,7 +278,16 @@ public partial class MainWindow : Window
         return "Tự đăng nhập MISA, mở Hóa đơn rồi kiểm tra MST. Không nhập mật khẩu vào Collector.";
     });
     async void VerifyCompany(object sender,RoutedEventArgs e)=>await Work(async ct=>{
-        var s=ReadScope();await Browser.Guard(s,true);return $"Đã xác minh {s.Tax} · {Browser.Company}.";
+        var s=ReadScope();
+        if(Browser is Viettel viettel){
+            checkingSeller=true;
+            try{
+                vm.Message="Đang chờ Viettel hiển thị đơn vị và MST (tối đa 20 giây). Giữ mở Hóa đơn đã phát hành.";
+                vm.Notify();
+                await viettel.WaitForSeller(s,true,ct);
+            }finally{checkingSeller=false;}
+        }else await Browser.Guard(s,true);
+        return $"Đã xác minh {s.Tax} · {Browser.Company}.";
     });
     async void CloseBrowser(object sender,RoutedEventArgs e)=>await Work(async ct=>{
         if(browser!=null)await browser.DisposeAsync();browser=null;return "Đã đóng phiên Web.";

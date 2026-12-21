@@ -109,10 +109,10 @@ public sealed partial class Viettel
 
     // A filter match is evidence only after the result grid is actually repainted.
     async Task SearchStatus(Scope scope,CancellationToken ct,bool requirePaint){
-        await Guard(scope);
-        var watcher=await Page.EvaluateHandleAsync("""
-            ()=>{
-              const table=document.querySelector('table#invoice-list,#invoice-list table');
+        await WaitForSeller(scope,false,ct);
+        await using var table=await Find("issuedTable")??throw new Stop("Chưa xác định được bảng hóa đơn cần đồng bộ.");
+        var watcher=await table.EvaluateHandleAsync("""
+            table=>{
               const state={paint:false};
               state.observer=new MutationObserver(list=>{
                 if(!table.isConnected||list.some(x=>x.target.closest?.('tbody')||x.target.parentElement?.closest('tbody')||x.target===table))state.paint=true;
@@ -139,7 +139,7 @@ public sealed partial class Viettel
         Scope s=audit.Run.Scope;
         if(s.Mode!="Web"||s.Provider!="VIETTEL"||!audit.Issued||audit.Items.Count==0)
             throw new Stop("Chọn lượt Viettel theo ngày phát hành trong Lịch sử.");
-        await Guard(s);
+        await WaitForSeller(s,true,ct);
         if(!await Read<bool>("compact")||await Read<bool>("dialog"))throw new Stop("Mở Hóa đơn đã phát hành, đóng các hộp thoại.");
         ByPublication=true;
         var f=await Filters();

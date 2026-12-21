@@ -106,37 +106,72 @@ public sealed partial class Viettel : IPublisher
         }
         VerifyTab();await el.ClickAsync();return true;
     }
-    public async Task Guard(Scope s,bool choose=false)
+    public Task Guard(Scope s,bool choose=false)=>WaitForSeller(s,choose,default);
+    public async Task WaitForSeller(Scope s,bool initial,CancellationToken ct)
     {
+        Company="";
         s.Validate();
         if(s.Provider!=Provider || (!testing && Publisher.Validate(s.Portal)!=domain))throw new Stop("Chọn đúng cổng và mở lại phiên Viettel.");
-        var id=await Read<string>("guard");
-        if(id=="stop")throw new Stop("Xác thực, quyền, hạn mức hoặc đơn vị chưa rõ. Tự kiểm tra lại trong trình duyệt.");
-        if(id=="openDetail")throw new Stop("Đóng cửa sổ chi tiết đang mở trên Viettel, về Hóa đơn đã phát hành rồi nhấn Tiếp tục.");
-        if(id=="supplier")throw new Stop("Chưa nhận diện được ô Nhà cung cấp. Chọn đúng một đơn vị, đóng danh sách chọn và thử lại.");
-        if(id=="supplierTax")throw new Stop("Không đọc được đủ tên và MST trong giá trị Nhà cung cấp đã chọn.");
-        if(id=="header")throw new Stop("Tên đơn vị ở đầu trang không khớp với Nhà cung cấp. Kiểm tra lại đơn vị đăng nhập.");
-        if(id=="issuedHeading")throw new Stop("Chưa nhận diện được tiêu đề Hóa đơn đã phát hành.");
-        if(id=="")throw new Stop("Hiển thị tên doanh nghiệp và MST nhà cung cấp trên S-Invoice để xác minh.");
-        if(!id.StartsWith(s.Tax+"|",StringComparison.Ordinal))throw new Stop("MST Viettel khác hồ sơ. Không tiếp tục tải.");
-        var company=id[(s.Tax.Length+1)..];
         static string Name(string value)=>Regex.Replace(value.Normalize().ToUpperInvariant(),@"[^\p{L}\p{N}]+"," ").Trim();
-        if(Name(s.Company)!=Name(company))throw new Stop("Tên đơn vị đang hoạt động khác hồ sơ. Kiểm tra tên và MST trước khi tiếp tục.");
-        Company=company;
+        var timer=System.Diagnostics.Stopwatch.StartNew();
+        int timeout=testing?(initial?1800:450):(initial?20000:5000);
+        string last="",state="";
+        bool resized=false;
+        while(true){
+            ct.ThrowIfCancellationRequested();
+            try{state=await Read<string>("guard");}
+            catch(PlaywrightException e) when(e.Message.Contains("Execution context was destroyed",StringComparison.OrdinalIgnoreCase)){
+                state="pending";
+            }
+            VerifyTab();
+            ct.ThrowIfCancellationRequested();
+            if(state.Contains('|')){
+                if(!state.StartsWith(s.Tax+"|",StringComparison.Ordinal))throw new Stop("MST Viettel khác hồ sơ. Không tiếp tục tải.");
+                var company=state[(s.Tax.Length+1)..];
+                if(Name(s.Company)!=Name(company))throw new Stop("Tên đơn vị khác hồ sơ. Nhập tên đầy đủ như trên Viettel và kiểm tra lại MST.");
+                // Two consecutive samples when entering a new operation. A busy
+                // overlay or navigation invalidates an earlier observation.
+                if(!initial||last==state){Company=company;return;}
+            }else if(state is "stop" or "openDetail" or "conflict" or "ambiguousGrid")break;
+            if(timer.ElapsedMilliseconds>=timeout)break;
+            last=state;
+            // Small laptop screens can hide the account block or columns.
+            // Reflow once, before a job, never during a download or a dialog.
+            if(initial&&!resized&&timer.ElapsedMilliseconds>=(testing?180:1800)&&
+                state is ("header" or "supplier" or "supplierTax" or "pendingGrid" or "issuedHeading" or "")){
+                resized=true;
+                if(await Read<bool>("narrow"))await Page.SetViewportSizeAsync(1440,960);
+            }
+            await Task.Delay(testing?35:300,ct);
+        }
+        throw new Stop(state switch{
+            "stop"=>"Xác thực, quyền hoặc hạn mức chưa rõ. Kiểm tra đăng nhập trong cửa sổ Viettel.",
+            "openDetail"=>"Đóng cửa sổ chi tiết đang mở trên Viettel, về Hóa đơn đã phát hành rồi nhấn Tiếp tục.",
+            "conflict"=>"Có các MST hoặc tên nhà cung cấp mâu thuẫn trên Viettel. Dừng để kiểm tra đơn vị.",
+            "ambiguousGrid"=>"Có nhiều bảng hóa đơn trên Viettel. Chỉ mở một danh sách Hóa đơn đã phát hành.",
+            "supplier"=>"Chưa nhận diện được ô Nhà cung cấp. Chọn đúng một đơn vị, đóng danh sách chọn và thử lại.",
+            "supplierTax"=>"Không đọc được đủ tên và MST trong giá trị Nhà cung cấp đã chọn. Mở bộ lọc để kiểm tra.",
+            "header"=>"Chưa xác nhận được tên ở đầu trang. Kiểm tra đơn vị đăng nhập và Nhà cung cấp đang chọn.",
+            "issuedHeading"=>"Chưa nhận diện được tiêu đề Hóa đơn đã phát hành.",
+            "pendingGrid"=>"Chưa thấy bảng Hóa đơn đã phát hành đủ cột mẫu, số và trạng thái. Mở danh sách có dữ liệu rồi thử lại.",
+            "pending"=>"Trang Viettel vẫn đang tải. Chờ trang ổn định rồi thử lại.",
+            _=>"Mở Hóa đơn đã phát hành trong cửa sổ Viettel của Collector, hiện bộ lọc Nhà cung cấp rồi kiểm tra lại MST."
+        });
     }
     async Task Stable(Scope s,CancellationToken ct){
         for(int i=0;i<36;i++){
             await Task.Delay(testing?20:350,ct);
-            if(!await Read<bool>("busy")){await Guard(s);return;}
+            if(!await Read<bool>("busy")){await WaitForSeller(s,false,ct);return;}
         }
         throw new Stop("S-Invoice còn xử lý. Chờ ổn định rồi tiếp tục.");
     }
-    public async Task<List<string>> Sections(Scope s)
+    public Task<List<string>> Sections(Scope s)=>Sections(s,default);
+    public async Task<List<string>> Sections(Scope s,CancellationToken ct)
     {
-        await Guard(s,true);
+        await WaitForSeller(s,true,ct);
         if(!await Read<bool>("issued")){
-            if(!await Has("issuedLink")){await Click("manage");await Stable(s,default);}
-            await Click("issuedLink");await Stable(s,default);
+            if(!await Has("issuedLink")){await Click("manage");await Stable(s,ct);}
+            await Click("issuedLink");await Stable(s,ct);
         }
         if(!await Read<bool>("issued"))throw new Stop("Mở màn hình Hóa đơn đã phát hành của đơn vị.");
         ByPublication=await Read<bool>("compact");

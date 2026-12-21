@@ -159,6 +159,12 @@ public partial class MainWindow
         Track.Stroke=ColorOf(!known?"#E4EAF2":a!.Missing>0?"#ED6275":"#F3B64D");
         Arc.StrokeDashArray=new DoubleCollection{Math.PI*(Ring.Width-6)*ratio/6,100};
     }
+    void UpdateIdentityHeading(){
+        var scope=Nav.SelectedIndex==4?null:report?.Run.Scope;
+        Company.Text=scope?.Company??Or(Companies.Text,"Chọn hồ sơ doanh nghiệp");
+        Company.ToolTip=Company.Text;
+        Seller.Text="MST  "+(scope?.Tax??Tax.Text);
+    }
     void ShowReport(Audit? a){
         if(report?.Run.Id!=a?.Run.Id)chosenKeys.Clear();
         SalesButton.IsEnabled=a!=null;
@@ -166,9 +172,7 @@ public partial class MainWindow
         report=a;
         var r=a?.Run;
         var s=r?.Scope;
-        Company.Text=s?.Company??Or(Companies.Text,"Chọn hồ sơ doanh nghiệp");
-        Company.ToolTip=Company.Text;
-        Seller.Text="MST  "+(s?.Tax??Tax.Text);
+        UpdateIdentityHeading();
         Period.Text=r==null?"Chọn Thu thập mới để bắt đầu.":$"{s!.Label}  │  {a!.Basis} {s.From:dd/MM/yyyy} – {s.To:dd/MM/yyyy}  │  {Time(r.Started)}  ·  {r.State}";
         Period.ToolTip=Period.Text+(r==null?"":"\n"+r.Note);
         GoodLabel.Text=a is {Known:false}&&r?.State!="Đang chạy"?"XML đạt kiểm tra tệp":"XML đã xác minh";

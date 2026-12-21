@@ -30,20 +30,39 @@
   // The issued-invoice screen shows the supplier and tax ID in one selected option.
   // Never inspect seller identity in a customer column or a list of available options.
   const original=e=>!e.closest('[aria-hidden=true],.sticky-header,.fixedHeader-floating,.fixed-header-clone,.k-grid-header-locked');
-  const invoiceGrid=only(all('table#invoice-list,#invoice-list table').filter(original));
-  const outside='table,[role=dialog],.modal-content,[role=option],.ng-option,.ng-dropdown-panel';
+  const outside='table,[role=grid],[role=dialog],.modal-content,[role=option],.ng-option,.ng-dropdown-panel';
   const clean=t=>norm(t).replace(/[\u200b-\u200f\ufeff\uE000-\uF8FF]/g,'').trim();
   const labelText=e=>clean(text(e)).replace(/[\s*:]+$/,'');
   const precedes=(a,b)=>!!(a.compareDocumentPosition(b)&Node.DOCUMENT_POSITION_FOLLOWING);
-  const issued=!!invoiceGrid&&(all('a,h1,h2,h3,[role=heading],.breadcrumb li,span,div,strong').some(e=>
-    !e.closest(outside)&&/^(?:QUẢN LÝ|DANH SÁCH) HÓA ĐƠN ĐÃ PHÁT HÀNH$/i.test(clean(text(e))))||
-    (location.pathname.replace(/\/$/,'')==='/invoice-management/invoice'&&
-     all('th,[role=columnheader]',invoiceGrid).some(h=>/^Số hóa đơn$/i.test(labelText(h)))));
+  // Match the same semantic columns as the row reader, even after an id
+  // change. Ignore hidden clones and never choose between two live grids.
+  const invoiceColumns=[names.form,names.series,/^(Số hóa đơn|Số HĐ)$/i,
+    /^(Ngày lập|Ngày hóa đơn|Ngày lập hóa đơn)$/i,/^(Trạng thái|Trạng thái phát hành|Trạng thái hóa đơn)$/i];
+  const grids=all('table,[role=grid]').filter(e=>original(e)&&!e.closest('[role=dialog],.modal-content')&&
+    !(e.matches('[role=grid]:not(table)')&&e.querySelector('table')));
+  const header=tbl=>{
+    const lines=all('thead tr',tbl).filter(original).map(tr=>all(':scope > th,:scope > td',tr).map(e=>clean(text(e))));
+    if(lines.length&&lines.every(l=>JSON.stringify(l)===JSON.stringify(lines[0])))return lines[0];
+    return all('th,[role=columnheader]',tbl).filter(original).map(e=>clean(text(e)));
+  };
+  const candidates=grids.filter(e=>{
+    const headers=header(e);
+    const count=i=>headers.filter(t=>invoiceColumns[i].test(t)).length;
+    return count(0)===1&&count(2)===1&&count(4)===1&&!count(1)&&!count(3);
+  });
+  const invoiceGrid=only(candidates);
+  const issuedRoute=location.pathname.replace(/\/$/,'')==='/invoice-management/invoice';
+  const issuedHeading=all('a,h1,h2,h3,[role=heading],.page-title,.breadcrumb li,span,div,strong').some(e=>
+    original(e)&&!e.closest(outside)&&(/^(?:QUẢN LÝ|DANH SÁCH) HÓA ĐƠN ĐÃ PHÁT HÀNH$/i.test(labelText(e))||
+      (e.matches('h1,h2,h3,[role=heading],.page-title,.breadcrumb li')&&/^Hóa đơn đã phát hành$/i.test(labelText(e)))));
   // Flat Bootstrap rows can have several label + control pairs in one parent.
   // Bound each lookup to the next label, never to the first control on the page.
   let labels;
   const labelRe=/^(?:nhà cung cấp|doanh nghiệp|đơn vị (?:đang hoạt động|phát hành)|số hóa đơn|mẫu(?: số)?(?: hóa đơn)?|tìm kiếm theo|(?:từ|đến) ngày(?: lập| hóa đơn)?|trạng thái gửi CQT|TT gửi báo cáo 04SS)$/i;
-  const controls=selector=>all(selector).filter(e=>!e.closest(outside)&&(!invoiceGrid||precedes(e,invoiceGrid)));
+  // A detail dialog may mark the entire background aria-hidden. Keep
+  // checking the underlying supplier in that case, but skip layout clones.
+  const usable=e=>original(e)||(panel&&!e.closest('.sticky-header,.fixedHeader-floating,.fixed-header-clone,.k-grid-header-locked'));
+  const controls=selector=>all(selector).filter(e=>usable(e)&&!e.closest(outside)&&(!invoiceGrid||precedes(e,invoiceGrid)));
   const near=(label,selector)=>{
     labels??=controls('label,span,div,strong,b,p,small,dt,.control-label').filter(e=>labelRe.test(labelText(e)));
     const matches=labels.filter(e=>label.test(labelText(e)));
@@ -58,44 +77,107 @@
     }
     return only([...found]);
   };
-  const pickSelector='ng-select,.ng-select,[role=listbox],.ng-select-container,.ng-value-label,.ng-value,select';
+  const pickSelector='ng-select,.ng-select,[role=listbox],.ng-select-container,.ng-value-label,.ng-value,select,[role=combobox],.p-dropdown,.mat-mdc-select';
   const pickedOption=label=>{
-    const field=near(label,pickSelector);
+    // Responsive forms can group captions separately from their controls.
+    const bound=new Set();
+    for(const el of controls(pickSelector)){
+      const refs=(el.getAttribute('aria-labelledby')||'').split(/\s+/).map(id=>document.getElementById(id));
+      if([el.getAttribute('aria-label'),...refs.filter(Boolean).map(text),...Array.from(el.labels||[]).map(text)]
+        .some(t=>label.test(clean(t).replace(/[\s*:]+$/,''))))
+        bound.add(el.closest('ng-select,.ng-select,.p-dropdown,.mat-mdc-select,[role=listbox]')||el);
+    }
+    const field=bound.size?only([...bound]):near(label,pickSelector);
     if(!field||field.matches('.ng-select-opened,[aria-expanded=true]')||
         field.querySelector('[role=option],.ng-option,[aria-expanded=true]'))return null;
     if(field.tagName==='SELECT')return only([...field.selectedOptions]);
-    const values=all('.ng-value-label',field);
+    if(all('.ng-value,.p-multiselect-token',field).length>1)return null;
+    const values=all('.ng-value-label,.p-dropdown-label,.mat-mdc-select-value-text',field);
     return values.length?only(values):field;
   };
   const dateInput=k=>near(names[k],'input[placeholder="dd/MM/yyyy" i]')||field(k);
   const byDate=()=>near(/^Tìm kiếm theo$/i,'select')||only(controls('select').filter(e=>/^Ngày (phát hành|tạo|lập)$/i.test(value(e))));
   const blank=v=>/^(-*\s*Lựa chọn\s*-*|Tất cả)?$/i.test(clean(v).replace(/^[×✕]\s*|\s*[×✕]$/g,''))?'':v;
+  // Some accounts start on a day with no invoices and no table. Only a
+  // complete issued search form can establish this layout. The row reader
+  // still requires the table and paging proof after the search.
+  const emptyForm=issuedHeading&&!grids.length&&
+    (issuedRoute||all('[role=status],.alert,.empty-message,p,span,div').some(e=>/^Không (?:có|tìm thấy) (?:dữ liệu|bản ghi|hóa đơn)[.!]?$/i.test(labelText(e))))&&
+    !!byDate()&&!!dateInput('from')&&!!dateInput('to')&&!!find(/^Tìm kiếm$/i);
+  const issued=emptyForm||!!invoiceGrid&&(issuedRoute||issuedHeading);
   const blocked=()=>all('input[type=password],input[autocomplete=one-time-code],iframe[src*="captcha"]').length||
     all('[role=alert],.alert-danger,.toast-error,h1,h2,.error-message,[role=dialog],.modal-content').some(e=>/không có quyền|từ chối truy cập|hết phiên|hết hạn đăng nhập|phiên đăng nhập.*hết|giới hạn truy cập|không cho phép tự động|truy cập quá nhiều|đăng nhập lại|too many requests/i.test(text(e)));
   const dialogs=all('[role=dialog],.modal-content,.k-window-content,.p-dialog').filter(e=>!e.parentElement.closest('[role=dialog],.modal-content,.p-dialog'));
   const base=panel?only(dialogs):document;
   const busy=()=>all('[aria-busy=true],.loading-overlay,.k-loading-mask,.loading-mask').length>0;
+  const sellerText=e=>clean(text(e)).replace(/^[×✕]\s*|\s*[×✕]$/g,'');
+  const taxPattern=/(?:MST|Mã số thuế)\s*:?\s*(\d{10}(?:-\d{3})?)(?![\d-])/ig;
+  const splitSeller=t=>{
+    const ids=[...t.matchAll(taxPattern)];
+    if(ids.length!==1)return null;
+    const m=ids[0],left=t.slice(0,m.index),right=t.slice(m.index+m[0].length);
+    const n=clean(left.replace(/[\s(|·:–—-]+$/,'')||right.replace(/^[\s)|·:–—-]+/,''));
+    if((left.trim()&&!/^[\s)]*$/.test(right))||!n||n.length>180||/MST\s*:|Mã số thuế|…|\.\.\.|\||\d{10}/i.test(n))return null;
+    return {tax:m[1],name:n};
+  };
+  const fullLabels=(e,shown)=>{
+    const prefix=shown.replace(/(?:…|\.\.\.)$/,'').trim();
+    return [e.title,e.getAttribute('aria-label'),e.getAttribute('data-original-title')].map(clean)
+      .filter(t=>prefix.length>=3&&t.toUpperCase().startsWith(prefix.toUpperCase()));
+  };
   const supplierIdentity=()=>{
       const picked=pickedOption(names.supplier);
       if(!picked||picked.closest('[role=option],.ng-option'))return 'supplier';
-      const selected=clean(text(picked)).replace(/^[×✕]\s*|\s*[×✕]$/g,'');
-      const company=selected.match(/^(.+?)\s*\(\s*(?:MST|Mã số thuế)\s*:\s*(\d{10}(?:-\d{3})?)\s*\)$/i);
-      if(!company||company[1].length>180||/MST\s*:|…|\.\.\./i.test(company[1]))return 'supplierTax';
-      const name=norm(company[1]);
-      // Confirm a second, independent rendering of the active company above the filters.
-      // Its visible text may be a bare text node next to the account icon.
-      const anchor=labels.find(e=>/^Nhà cung cấp$/i.test(labelText(e))&&precedes(e,picked))||picked;
+      const selected=sellerText(picked);
+      const parent=picked.closest('.ng-value,.p-dropdown,.mat-mdc-select');
+      const hints=[picked,...(parent&&parent!==picked?[parent]:[])];
+      const variants=[...new Set([selected,...hints.flatMap(e=>fullLabels(e,selected))])];
+      const taxes=new Set([selected,...hints.flatMap(e=>[e.title,e.getAttribute('aria-label'),e.getAttribute('data-original-title')])]
+        .flatMap(t=>[...clean(t).matchAll(taxPattern)].map(m=>m[1])));
+      if(taxes.size>1)return 'conflict';
+      if(variants.some(t=>[...t.matchAll(taxPattern)].length>1))return 'conflict';
+      const parsed=variants.map(splitSeller).filter(Boolean);
+      // In another layout the selected value contains only the full name.
+      // Accept its ID only from a complete name + MST pair in the account block.
+      if(!parsed.length&&(taxes.size||!selected||/MST|Mã số thuế|…|\.\.\.|\||\d{10}/i.test(selected)))return 'supplierTax';
+      const name=parsed[0]?.name||selected;
+      let tax=parsed[0]?.tax;
       const sameName=s=>clean(s).toUpperCase()===name.toUpperCase();
-      const inHeader=all('header,nav,[role=banner],span,a,strong,div,b,button,p,small,label,h1,h2,h3,h4,h5,h6,li,em,section').some(e=>
-        precedes(e,anchor)&&!e.contains(picked)&&!e.closest(outside+',ng-select,[role=listbox],.ng-value,select,.ng-select')&&
-        (sameName(text(e))||Array.from(e.childNodes).some(n=>n.nodeType===3&&sameName(n.nodeValue))));
-      return inHeader?company[2]+'|'+name:'header';
+      if(parsed.some(v=>v.tax!==tax||!sameName(v.name)))return 'conflict';
+      // Require independent evidence above the filters. Only expand cropped
+      // text from that same element, never from a profile or buyer column.
+      const anchor=labels?.find(e=>names.supplier.test(labelText(e))&&precedes(e,picked))||picked;
+      const account='header,nav,[role=banner],.current-company,.company-info,.taxpayer,.navbar,.user-info';
+      const nodes=all(account+',span,a,strong,div,b,button,p,small,label,h1,h2,h3,h4,h5,h6,li,em,section')
+        .filter(e=>usable(e)&&precedes(e,anchor)&&!e.contains(picked)&&!e.closest(outside+',ng-select,[role=listbox],.ng-value,select,.ng-select,[role=combobox]'));
+      let confirmed=false;
+      for(const e of nodes){
+        const shown=sellerText(e);
+        const texts=[shown,...Array.from(e.childNodes).filter(n=>n.nodeType===3).map(n=>clean(n.nodeValue))];
+        if(e.closest(account)){
+          if(/…|\.\.\./.test(shown))texts.push(...fullLabels(e,shown));
+          for(const t of texts){
+            for(const m of t.matchAll(taxPattern))taxes.add(m[1]);
+            if(taxes.size>1)return 'conflict';
+            const pair=splitSeller(t);
+            if(pair&&sameName(pair.name)){confirmed=true;tax=pair.tax;}
+          }
+        }
+        if(texts.some(sameName))confirmed=true;
+      }
+      if(!tax)return 'supplierTax';
+      return confirmed?tax+'|'+name:'header';
   };
+  if(op==='narrow')return innerWidth<1366&&!dialogs.length&&!busy()&&!blocked();
   if(op==='guard'){
     if(blocked())return 'stop';
     if(dialogs.some(d=>/Xem chi tiết hóa đơn/i.test(text(d))))return 'openDetail';
+    if(document.readyState==='loading'||busy())return 'pending';
+    if(candidates.length>1)return 'ambiguousGrid';
     if(issued)return supplierIdentity();
     if(invoiceGrid)return 'issuedHeading';
+    if(issuedRoute||grids.some(e=>e.closest('#invoice-list'))||
+       (issuedHeading&&controls('ng-select,.ng-select,[role=listbox],[role=combobox]').length&&byDate()))return 'pendingGrid';
     const found=[];
     for(const e of all('header,[role=banner],.current-company,.company-info,.taxpayer,[aria-label="Đơn vị đang hoạt động"],[aria-label="Doanh nghiệp hiện tại"]')){
       const s=text(e); if(s.length>320)continue;
@@ -109,9 +191,10 @@
     if(new Set(found.map(x=>x[0])).size>1)return 'stop';
     return found.length?found[0].join('|'):'';
   }
+  if(op==='issuedTable')return issued?invoiceGrid:null;
   if(op==='compact')return !!issued;
   if(op==='busy')return busy();
-  if(op==='listRestored')return !blocked()&&!dialogs.length&&!busy()&&issued;
+  if(op==='listRestored')return !blocked()&&!dialogs.length&&!busy()&&issued&&!!invoiceGrid;
   if(op==='issued')return !!issued||all('h1,h2,h3,[role=heading],.page-title,[aria-selected=true],.breadcrumb .active').some(e=>/^Hóa đơn đã phát hành$/i.test(text(e)));
   if(op==='request'){
     const messages=all('[role=alert],[role=status],.toast,.notification').map(text);
@@ -211,6 +294,7 @@
     if(op==='search'||op==='utilities')return find(actions[op],document.querySelector('main')||document,false)||
       enabled(only(all('button').filter(e=>!e.closest('tr')&&actions[op].test(text(e)))));
     if(op==='first'||op==='next'){
+      if(!invoiceGrid)return null;
       const buttons=all('.pagination a,.pagination button,ngb-pagination a,[role=navigation] a,nav a')
         .filter(e=>!e.closest(outside)&&precedes(invoiceGrid,e));
       const named=buttons.filter(e=>[e.getAttribute('aria-label'),e.title,text(e)].some(s=>actions[op].test(norm(s))));
@@ -266,11 +350,6 @@
     return r;
   }
   const tables=all('table,[role=grid]',base).filter(original).filter(e=>panel||!e.closest('[role=dialog],.modal-content,.k-window-content,.p-dialog'));
-  const header=tbl=>{
-    const lines=all('thead tr',tbl).filter(original).map(tr=>all(':scope > th,:scope > td',tr).map(e=>clean(text(e))));
-    if(lines.length&&lines.every(l=>JSON.stringify(l)===JSON.stringify(lines[0])))return lines[0];
-    return all('th,[role=columnheader]',tbl).filter(original).map(e=>clean(text(e)));
-  };
   const table=issued&&!panel&&op!=='result'?invoiceGrid:only(tables.filter(e=>header(e).some(h=>(op==='result'?/^(Mã yêu cầu|Mã tác vụ|Mã tải)$/i:/^(Số hóa đơn|Số HĐ)$/i).test(h))));
   if(!table)return null;
   const h=header(table);
@@ -288,8 +367,7 @@
     });
     return match.length===1?find(/^(Tải về|Tải xuống|Tải XML)$/i,match[0][0],true):null;
   }
-  const cols=[/^Mẫu( số)?( hóa đơn)?$/i,/^(Seri|Ký hiệu|Serial)( hóa đơn)?$/i,/^(Số hóa đơn|Số HĐ)$/i,/^(Ngày lập|Ngày hóa đơn|Ngày lập hóa đơn)$/i,
-    /^(Trạng thái|Trạng thái phát hành|Trạng thái hóa đơn)$/i,/^(Trạng thái CQT|Phản hồi CQT)$/i,
+  const cols=[...invoiceColumns,/^(Trạng thái CQT|Phản hồi CQT)$/i,
     /^(Hình thức hóa đơn|Loại hóa đơn|Loại chứng từ)$/i,/^(MST người bán|MST \(NCC\))$/i];
   const idx=cols.map(re=>h.findIndex(v=>re.test(v)));
   const compact=issued&&table===invoiceGrid&&idx[1]<0&&idx[3]<0&&idx[0]>=0&&idx[2]>=0;

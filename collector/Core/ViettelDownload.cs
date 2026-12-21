@@ -24,7 +24,7 @@ public sealed partial class Viettel
     }
     async Task WaitIssued(object identity,bool needXml,CancellationToken ct){
         string state="";
-        for(int i=0;i<30;i++){
+        for(int i=0;i<(testing?30:80);i++){
             await Task.Delay(testing?20:250,ct);
             state=await IssuedState(identity);
             if(state=="ready"&&(!needXml||await Has("issuedXml",true,identity)))return;
@@ -41,7 +41,7 @@ public sealed partial class Viettel
         var state=await IssuedState(identity);
         if(state=="ready")await Click("issuedClose",true,identity);
         else if(state!="closed")throw new Stop("Chi tiết Viettel thay đổi khi đang đọc. Kiểm tra lại hóa đơn.");
-        for(int i=0;i<32;i++){
+        for(int i=0;i<(testing?32:100);i++){
             await Task.Delay(testing?20:200,ct);
             if(await Read<bool>("listRestored")){await VerifyRange(s);return;}
         }

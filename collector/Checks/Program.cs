@@ -57,6 +57,7 @@ partial class Program
             return;
         }
         if(args is ["board",var dest]){CheckBoard(Path.Combine(Path.GetTempPath(),"audit-"+Guid.NewGuid().ToString("N")),dest);return;}
+        if(args is ["mst",var mstStore]){await Issued(mstStore,true);return;}
         if(args is ["issued",var issuedStore]){await Issued(issuedStore);return;}
         if(args is ["c5",var output]){await C5(output);return;}
         if(args is ["inspect"]){await Live.Run();return;}

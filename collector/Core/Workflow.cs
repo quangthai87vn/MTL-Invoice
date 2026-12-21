@@ -12,6 +12,7 @@ public interface IPublisher:IAsyncDisposable
     string Provider {get;}
     Task Guard(Scope s,bool choose=false);
     Task<List<string>> Sections(Scope s);
+    Task<List<string>> Sections(Scope s,CancellationToken ct)=>Sections(s);
     Task Filter(Scope s,string section,bool switchSection,CancellationToken ct);
     Task<Sheet> ReadPage(Scope s,string source,int page,string last,CancellationToken ct);
     Task<bool> Next();
@@ -37,7 +38,7 @@ public class Workflow(Store store,IPublisher portal,Action<string>? progress=nul
         try{
             var prior=previous==null?null:store.Get(previous);
             if(prior!=null && !prior.Scope.SamePeriod(s))throw new Stop("Chọn lại đúng hồ sơ và kỳ trước khi thử lại.");
-            var sections=await portal.Sections(s);
+            var sections=await portal.Sections(s,ct);
             var note=portal is Viettel {ByPublication:true}?
                 "Viettel lọc theo ngày phát hành. Ngày lập XML có thể khác ngày phát hành.":portal.Provider=="VIETTEL"?"Phạm vi hóa đơn đã phát hành hiển thị cho đơn vị đang chọn.":sections.Contains("cash")?"Đã duyệt hóa đơn thường và máy tính tiền.":"Chỉ danh sách hiển thị. Không thấy mục HĐ từ máy tính tiền riêng.";
             var expected=new Dictionary<string,Row>();

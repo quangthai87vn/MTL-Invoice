@@ -91,7 +91,7 @@ partial class Program
         await Block(()=>v.Guard(s),"unselected supplier");
         Console.WriteLine("PASS flat supplier, exact active company, publication day, no downloads");
     }
-    static async Task Issued(string root)
+    static async Task Issued(string root,bool onlySeller=false)
     {
         const string html="""
         <!DOCTYPE html><meta charset=utf-8>
@@ -130,6 +130,8 @@ partial class Program
         }
         </script>
         """;
+        await CheckSellerLayouts(root+"-seller",html);
+        if(onlySeller)return;
         await CheckIssuedModal(root+"-modal",html);
         await CheckStatuses(root+"-evidence",html);
         await CheckFlatFilters(root+"-flat",html);
