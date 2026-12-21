@@ -22,6 +22,14 @@ internal partial class ApiCompanyDialog : Window
         InitializeComponent();
         Width=Math.Min(Width,SystemParameters.WorkArea.Width-16);
         Height=Math.Min(Height,SystemParameters.WorkArea.Height-16);
+        SourceInitialized+=(_,_)=>{
+            if(Owner is MainWindow w){
+                var p=w.Surface.PointToScreen(new Point(0,0));
+                var point=PresentationSource.FromVisual(w).CompositionTarget.TransformFromDevice.Transform(p);
+                Top=point.Y;Left=point.X+w.Surface.ActualWidth-Width;Height=w.Surface.ActualHeight;
+            }
+        };
+        Closing+=(_,e)=>{if(checking!=null){checking.Cancel();e.Cancel=true;}};
         catalog=new(home);
         SellerTax.TextChanged+=(_,_)=>PreviewFolder();
         Folder.TextChanged+=(_,_)=>PreviewFolder();
@@ -29,7 +37,7 @@ internal partial class ApiCompanyDialog : Window
         Closed+=(_,_)=>Secret.Clear();
         var all=catalog.All();
         SelectCompany.ItemsSource=all;
-        var current=all.FirstOrDefault(c=>c.Tax==(active?.Tax??seed?.Tax))??all.FirstOrDefault();
+        var current=all.FirstOrDefault(c=>c.Tax==(active?.Tax??seed?.Tax));
         if(current!=null)SelectCompany.SelectedItem=current;
         else{
             Fill(null);
@@ -44,7 +52,7 @@ internal partial class ApiCompanyDialog : Window
             Adjustment.SelectedValue=filters.Adjustment.ToString();
         }
     }
-    ApiCompany Input()=>new(CompanyName.Text.Trim(),SellerTax.Text.Trim(),Login.Text.Trim(),Folder.Text);
+    ApiCompany Input()=>new(CompanyName.Text.Trim(),SellerTax.Text.Trim(),Login.Text.Trim(),Folder.Text,DefaultNames.SelectedIndex==1);
     void PreviewFolder(){
         var c=Input();
         Destination.Text=c.Folder.Length>0&&Scope.ValidTax(c.Tax)?"Kho riêng  ·  "+Path.Combine(c.Folder,"Viettel-"+c.Tax,Store.DirectoryName):
@@ -67,7 +75,9 @@ internal partial class ApiCompanyDialog : Window
         Login.Text=item?.User??"";
         Folder.Text=item?.Folder??"";
         ShowSecretHint();PreviewFolder();
-        Refresh.IsChecked=false;
+        EditorTitle.Text=item==null?"Thêm công ty":"Cấu hình công ty";
+        DefaultNames.SelectedIndex=item?.OriginalNames==true?1:0;
+        SellerTax.Background=item==null?Brushes.White:Brushes.WhiteSmoke;
         Notice.Text="";
     }
     void Switch(object sender,SelectionChangedEventArgs e){
@@ -93,31 +103,56 @@ internal partial class ApiCompanyDialog : Window
         catalog.Forget(selected);stored=false;ShowSecretHint();
         Notice.Foreground=Brushes.DarkGreen;Notice.Text="Đã xóa mật khẩu đã lưu trên máy.";
     });
-    void Commit(bool run,bool close){
-        var c=Input();c.Validate();
-        if(run&&(From.SelectedDate==null||To.SelectedDate==null||StartDate>EndDate))throw new Stop("Kiểm tra lại ngày lập hóa đơn.");
-        using var typed=Secret.SecurePassword;
-        SecureString? session=null;
-        try{
-            if(run)session=typed.Length>0?typed.Copy():Remember.IsChecked==true?catalog.Restore(c):
-                throw new Stop("Nhập mật khẩu S-Invoice trước khi tải.");
-            // Validate the actual storage location before replacing a working profile.
-            if(selected?.Root!=c.Root)c.Prepare();
-            if(run||!close||selected!=c)catalog.Save(c,typed,Remember.IsChecked==true,selected==null);
-            Company=c;
-            if(close){
-                Password=session;session=null;
-                DialogResult=true;
-            }else{
-                var list=catalog.All();SelectCompany.ItemsSource=list;
-                SelectCompany.SelectedItem=list.Single(i=>i.Tax==c.Tax);
-                if(typed.Length>0&&!stored)Notice.Text="Đã lưu công ty. Nhập lại mật khẩu khi tải vì bạn chưa chọn ghi nhớ.";
-                else Notice.Text="Đã lưu công ty và đường dẫn kho trên máy.";
-                Notice.Foreground=Brushes.DarkGreen;
-            }
-        }finally{session?.Dispose();}
+    CancellationTokenSource? checking;
+    ViettelApiProbe? probe;
+    void CancelEdit(object sender,RoutedEventArgs e){
+        if(checking!=null)checking.Cancel();else Close();
     }
-    void Save(object sender,RoutedEventArgs e)=>Guard(()=>Commit(false,false));
-    void Open(object sender,RoutedEventArgs e)=>Guard(()=>Commit(false,true));
-    void Collect(object sender,RoutedEventArgs e)=>Guard(()=>Commit(true,true));
+    void ExploreTrial(object sender,RoutedEventArgs e)=>Guard(()=>{
+        if(probe!=null&&probe.CanOpen(probe.Folder))
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(probe.Folder){UseShellExecute=true});
+    });
+    async void Try(object sender,RoutedEventArgs e){
+        if(checking!=null)return;
+        bool connect=((Button)sender).Tag as string=="connect";
+        using var cts=new CancellationTokenSource();
+        try{
+            var c=Input();
+            if(!Scope.ValidTax(c.Tax)||From.SelectedDate==null||To.SelectedDate==null||StartDate>EndDate)
+                throw new Stop("Kiểm tra mã số thuế và ngày lập.");
+            var start=StartDate;var end=EndDate;var filters=Filters;
+            using var typed=Secret.SecurePassword;
+            using var secret=typed.Length>0?typed.Copy():Remember.IsChecked==true?catalog.Restore(c):throw new Stop("Nhập mật khẩu để kiểm tra.");
+            checking=cts;Form.IsEnabled=SaveProfile.IsEnabled=false;
+            TrialFolder.Visibility=Visibility.Collapsed;
+            Notice.Foreground=Brushes.SteelBlue;Notice.Text="Đang xác thực…";
+            probe=new ViettelApiProbe(c.Tax);
+            var progress=new Progress<ApiProbeResult>(p=>{if(checking==cts)Notice.Text=p.Step;});
+            var result=await Task.Run(()=>probe.TestAsync(c.User,secret,start,end,progress,cts.Token,connect,filters.InvoiceType,filters.Adjustment));
+            Notice.Foreground=result.Stopped||result.Missing>0?Brushes.Firebrick:Brushes.DarkGreen;
+            Notice.Text=result.Step+(connect?"":" "+result.Summary);
+            TrialFolder.Visibility=!connect&&probe.CanOpen(probe.Folder)?Visibility.Visible:Visibility.Collapsed;
+        }catch(Stop ex){Notice.Foreground=Brushes.Firebrick;Notice.Text=ex.Message;}
+        catch(Exception){Notice.Foreground=Brushes.Firebrick;Notice.Text="Kiểm tra tài khoản và nhập lại mật khẩu.";}
+        finally{checking=null;Form.IsEnabled=SaveProfile.IsEnabled=true;}
+    }
+    async void Save(object sender,RoutedEventArgs e){
+        if(checking!=null||!Form.IsEnabled)return;
+        Form.IsEnabled=SaveProfile.IsEnabled=false;
+        Notice.Foreground=Brushes.SteelBlue;Notice.Text="Đang lưu…";
+        await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.Background);
+        if(!IsVisible)return;
+        Guard(()=>{
+            var c=Input();c.Validate();
+            if(selected==null&&catalog.All().Any(i=>i.Tax==c.Tax))throw new Stop("MST đã có hồ sơ. Chọn công ty trong danh sách để sửa.");
+            if(selected!=null&&c.Tax!=selected.Tax)throw new Stop("Không thể thay đổi MST của công ty.");
+            using var typed=Secret.SecurePassword;
+            if(selected?.Root!=c.Root)c.Prepare();
+            catalog.Save(c,typed,Remember.IsChecked==true,selected==null);
+            if(Remember.IsChecked!=true&&typed.Length>0)Password=typed.Copy();
+            Company=c;
+            DialogResult=true;
+        });
+        Form.IsEnabled=SaveProfile.IsEnabled=true;
+    }
 }

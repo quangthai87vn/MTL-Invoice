@@ -24,10 +24,10 @@ public partial class SalesDialog : Window
         this.db=db;
         this.source=source;
         var s=source.Run.Scope;
-        CompanyName.Text=$"{s.Company}   ·   MST {s.Tax}";
-        PeriodLabel.Text=$"{s.Label}   ·   {s.Channel}   ·   {source.Basis} {s.From:dd/MM/yyyy} – {s.To:dd/MM/yyyy}";
+        CompanyName.Text=s.Company;
+        PeriodLabel.Text=$"MST {s.Tax}  ·  {s.From:dd/MM/yyyy} – {s.To:dd/MM/yyyy}";
         ScopeLabel.Text=$"Mẫu số {(s.Form==""?"tất cả":s.Form)}   ·   Ký hiệu {(s.Series==""?"tất cả":s.Series)}   ·   Lượt {source.Run.Id[..8]}";
-        RangeChoice.Items.Add($"Tất cả kết quả đã lọc ({source.Count})");
+        RangeChoice.Items.Add($"Tất cả {source.Count} hóa đơn đã lọc trên mọi trang");
         if(source.SelectedCount>0)RangeChoice.Items.Add($"Chỉ hóa đơn đã chọn ({source.SelectedCount})");
         RangeChoice.SelectedIndex=0;
         Height=Math.Min(Height,SystemParameters.WorkArea.Height-36);
@@ -58,10 +58,11 @@ public partial class SalesDialog : Window
     void Display(SalesPlan p)
     {
         Plan=p;
-        Summary.Text=$"Sẽ xuất {p.Count}/{p.SourceCount} hóa đơn · {p.Excluded.Length} chưa đưa vào báo cáo";
+        Summary.Text=$"{p.Count} hóa đơn · {p.Lines} dòng hàng";
         Counts.Text=$"{p.SourceCount} dòng nguồn   ·   {p.Lines} dòng hàng   ·   {p.Currency}";
-        Net.Text=DisplayRow.F(p.Net);Vat.Text=DisplayRow.F(p.Vat);Total.Text=DisplayRow.F(p.Paid);
-        Reasons.Header=$"Xem {p.Excluded.Length} hóa đơn chưa đưa vào báo cáo";
+        string unit=p.Currency=="VND"?" ₫":" "+p.Currency;
+        Net.Text=DisplayRow.F(p.Net)+unit;Vat.Text=DisplayRow.F(p.Vat)+unit;Total.Text=DisplayRow.F(p.Paid)+unit;
+        Reasons.Header=$"Loại {p.Excluded.Length} hóa đơn cần kiểm tra";
         Reasons.Visibility=p.Excluded.Length==0?Visibility.Collapsed:Visibility.Visible;
         Issues.ItemsSource=p.Excluded;
         Notice.Text=p.SourceCount==0?"Bộ lọc không có kết quả. Hãy đổi bộ lọc rồi thử lại.":

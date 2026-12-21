@@ -33,6 +33,108 @@ public partial class MainWindow
             prior.Any(kv=>Files.Sha(File.ReadAllBytes(kv.Key))!=kv.Value))throw new Exception("Changed original XML");
     }
 
+    async Task CaptureLedger(ApiCompany profile,System.Security.SecureString secret){
+        var output=Environment.GetEnvironmentVariable("MTL_VISUAL_DIR");
+        var fixture=Environment.GetEnvironmentVariable("MTL_VISUAL_FIXTURE");
+        if(!smoke||string.IsNullOrEmpty(output)||string.IsNullOrEmpty(fixture))return;
+        var temp=new DirectoryInfo(fixture);
+        if(!string.Equals(temp.Parent?.FullName,Path.TrimEndingDirectorySeparator(Path.GetTempPath()),StringComparison.OrdinalIgnoreCase)||!temp.Name.StartsWith("collector-r5-"))
+            throw new InvalidOperationException("Use isolated smoke fixture");
+        var company=profile with{Name="Công ty TNHH Kiểm thử Collector",Folder=Path.Combine(fixture,"ledger"),User="sim-user"};
+        var catalog=new ApiCatalog(home);
+        catalog.Save(company,secret,true,false);
+        catalog.Save(company with{Tax="0000000003",Name="Công ty thử nghiệm C"},secret,false,true);
+        await UseApi(company);
+        // The simulation also includes a later, confirmed empty day.
+        current=DB.ApiHistoryCounts().Single(x=>x.Value is {Xml:54,Pdf:54,Complete:52}).Key;
+        await LoadAsync();
+        if(report?.Items.Count!=56||ReviewCount.Text!="4"||GoodCount.Text!="52")throw new Exception("visual fixture metrics");
+        vm.Message="";vm.Notify();
+        Nav.SelectedIndex=2;
+        if(filtered.Count!=4)throw new Exception("missing items");
+        Nav.SelectedIndex=0;
+        var oldWidth=Width;var oldHeight=Height;
+        foreach(var (w,h,dpi) in new[]{(1366,768,1d),(1440,900,1d),(1920,1080,1d),(1366,768,1.25d),(1366,768,1.5d)}){
+            var dir=Directory.CreateDirectory(Path.Combine(output,"wpf-"+Math.Round(w/dpi))).FullName;
+            async Task Capture(string name,FrameworkElement? child=null){
+                await Task.Delay(245);Surface.UpdateLayout();
+                var size=new Size(w/dpi,h/dpi);
+                Surface.Measure(size);
+                Surface.Arrange(new Rect(size));
+                Surface.UpdateLayout();
+                var bmp=new RenderTargetBitmap(w,h,96*dpi,96*dpi,PixelFormats.Pbgra32);
+                bmp.Render(Surface);
+                if(child!=null){
+                    child.UpdateLayout();
+                    var visual=new System.Windows.Media.DrawingVisual();
+                    using(var d=visual.RenderOpen()){
+                        var rect=new Rect((size.Width-child.ActualWidth)/2,(size.Height-child.ActualHeight)/2,child.ActualWidth,child.ActualHeight);
+                        d.DrawRectangle(new System.Windows.Media.VisualBrush(child),null,rect);
+                    }
+                    bmp.Render(visual);
+                }
+                var png=new PngBitmapEncoder();png.Frames.Add(BitmapFrame.Create(bmp));
+                using var f=File.Create(Path.Combine(dir,name+".png"));png.Save(f);
+            }
+            Width=w/dpi+ActualWidth-Surface.ActualWidth;Height=h/dpi+ActualHeight-Surface.ActualHeight;
+            await Task.Delay(175);
+            Nav.SelectedIndex=0;SwitchMode(this,new());page=1;DrawPage();Scroller()?.ScrollToTop();
+            if(!Service.IsVisible||!RangeButton.IsVisible||!RangeLabel.IsVisible)throw new Exception("status / date range hidden");
+            await Capture("ledger");
+            Nav.SelectedIndex=1;await Capture("download");
+            if(w==1366){
+                var priorFrom=DFrom.SelectedDate;var priorTo=DTo.SelectedDate;
+                var testDay=new DateOnly(2026,5,21);
+                DFrom.SelectedDate=DTo.SelectedDate=testDay.ToDateTime(TimeOnly.MinValue);
+                ProgressScreen(company.ToString());
+                var failure=new ApiProbeResult("Đã xác thực · getInvoices · HTTP 400 · Chưa xác nhận được kỳ.","",null,null,0,"",[],0,true,true){ListRejected=true};
+                FinishMeter(failure,failure.Step,new(),testDay,testDay,false);
+                await Capture("rejected");
+                if(!RetryDay.IsVisible||suggestedDay!=new DateOnly(2026,5,12)||ShowLedger.IsVisible)throw new Exception($"historical hint {RetryDay.IsVisible} {suggestedDay} {ShowLedger.IsVisible}");
+                RetryDayClick(this,new());
+                if(DFrom.SelectedDate!=DTo.SelectedDate||DTo.SelectedDate!=new DateTime(2026,5,12)||vm.Busy)throw new Exception("choose historical day");
+                DFrom.SelectedDate=DTo.SelectedDate=testDay.ToDateTime(TimeOnly.MinValue);
+                ProgressScreen(company.ToString());
+                var empty=new ApiProbeResult("Không có hóa đơn theo bộ lọc từ 21/05/2026 đến 21/05/2026. Chưa kiểm tra được quyền tải tệp.","",0,0,0,"Đã đối chiếu 1 kỳ qua getInvoicesAll sau HTTP 400",[],0,true,false);
+                FinishMeter(empty,empty.Step,new(),testDay,testDay,false);
+                await Capture("empty");
+                if(!RetryDay.IsVisible||MeterTitle.Text!="Kỳ không có hóa đơn")throw new Exception("confirmed empty");
+                CloseMeter(this,new());
+                ProgressScreen(company.ToString());
+                var rows=Enumerable.Range(1,59).Select(i=>new ApiProbeRow("","","","","","","Có sẵn","Có sẵn",XmlPath:"xml",PdfPath:"pdf")).ToArray();
+                var partial=new ApiProbeResult("Đã xử lý các khoảng có danh sách. Cần đối chiếu phần còn lại trước khi tính đủ kỳ.","",59,null,0,
+                    "Chưa xác nhận (HTTP 400) · 01/08/2026 – 31/08/2026 · Đã tra 12 tháng · 6 trang · 59 dòng · Chia nhỏ 1 tháng",rows,0,true,false){
+                    Unconfirmed=[new(new(2026,8,1),new(2026,8,31))],RunId=current};
+                FinishMeter(partial,partial.Step,new(1,3),new(2026,1,1),new(2026,12,21),false);
+                await Capture("annual");
+                if(!ShowLedger.IsVisible||!RetryDay.IsVisible||Percent.Text.Contains('%')||!MeterTitle.Text.Contains("Chưa đủ kỳ"))
+                    throw new Exception("annual partial state");
+                RetryDayClick(this,new());
+                if(DFrom.SelectedDate!=new DateTime(2026,8,1)||DTo.SelectedDate!=new DateTime(2026,8,31)||vm.Busy||
+                    (string)DInvoiceType.SelectedValue!="1"||(string)DAdjustment.SelectedValue!="3")throw new Exception("choose rejected period");
+                DInvoiceType.SelectedIndex=DAdjustment.SelectedIndex=0;
+                DFrom.SelectedDate=priorFrom;DTo.SelectedDate=priorTo;
+            }
+            if(dpi>1)continue;
+            ProgressScreen(company.ToString());
+            var items=Enumerable.Range(1,56).Select(i=>new ApiProbeRow("","","","","","",i<=28?"Mở XML":"Chờ",i<=28?"Mở PDF":"Chờ",XmlPath:i<=28?"xml":null,PdfPath:i<=28?"pdf":null)).ToArray();
+            DisplayProgress(new("Hóa đơn 29/56 · XML","",56,56,0,"",items,56,false,false));
+            await Capture("progress");CloseMeter(this,new());
+            Nav.SelectedIndex=5;await Capture("companies");
+            Nav.SelectedIndex=2;await Capture("issues");
+            Nav.SelectedIndex=3;await Capture("history");
+            Nav.SelectedIndex=4;await Capture("packages");
+            Nav.SelectedIndex=0;OpenDetail(filtered[1]);await Capture("detail");ClosePane(this,new());
+            Results.UnselectAll();Dim(true);
+            var dialog=new SalesDialog(DB,SalesSnapshot()){Owner=this,ShowActivated=false,ShowInTaskbar=false,Opacity=0};
+            dialog.Show();await dialog.LoadedPreview.Task;
+            if(dialog.Plan?.Count!=54)throw new Exception("sales visual 54");
+            await Capture("excel",(FrameworkElement)dialog.Content);
+            dialog.Close();Dim(false);
+        }
+        Width=oldWidth;Height=oldHeight;
+    }
+
     async Task TestBoard(string sample)
     {
         string dir=Path.Combine(sample,"board");

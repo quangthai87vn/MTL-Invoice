@@ -15,7 +15,7 @@ public partial class MainWindow
     void Pane(string title,string sub,CheckedRow? item=null){
         if(!Overlay.IsVisible)previous=Keyboard.FocusedElement;
         shown=item;
-        Shell.IsEnabled=false;Overlay.Visibility=Visibility.Visible;
+        Shell.IsEnabled=false;Overlay.Visibility=Visibility.Visible;Shell.Effect=new System.Windows.Media.Effects.BlurEffect{Radius=5};Fade(Overlay);
         SheetTitle.Text=title;SheetSub.Text=sub;SheetSub.ToolTip=sub;
         Contents.Children.Clear();Slide.ScrollToTop();CloseSheet.Focus();
         int idx=item==null?-1:filtered.IndexOf(item);
@@ -24,7 +24,7 @@ public partial class MainWindow
         Position.Text=idx>=0?$"{idx+1} / {filtered.Count}":"Esc để đóng";
     }
     void ClosePane(object sender,RoutedEventArgs e){
-        Overlay.Visibility=Visibility.Collapsed;Shell.IsEnabled=true;
+        Overlay.Visibility=Visibility.Collapsed;Shell.IsEnabled=true;Shell.Effect=null;
         if(shown!=null){
             var row=Results.Items.OfType<DisplayRow>().FirstOrDefault(x=>x.Source.Row.Key==shown.Row.Key);
             if(row!=null){Results.SelectedItem=row;Results.ScrollIntoView(row);Results.Focus();Results.UpdateLayout();
@@ -40,11 +40,15 @@ public partial class MainWindow
     }
     void Backdrop(object sender,MouseButtonEventArgs e){if(e.OriginalSource==Overlay)ClosePane(this,e);}
     void Keys(object sender,KeyEventArgs e){
+        if(Meter.IsVisible||Shade.IsVisible)return;
+        if(e.Key==Key.OemQuestion&&Search.IsVisible&&!Search.IsKeyboardFocusWithin&&!Overlay.IsVisible){Search.Focus();e.Handled=true;return;}
         if(e.Key==Key.Escape&&Overlay.IsVisible){ClosePane(this,e);e.Handled=true;}
         else if(e.Key==Key.Enter&&Results.IsKeyboardFocusWithin&&Results.SelectedItem is DisplayRow row){OpenDetail(row.Source);e.Handled=true;}
         else if(e.Key==Key.F1&&!vm.Busy){HelpClick(this,e);e.Handled=true;}
     }
     void RowClick(object sender,MouseButtonEventArgs e){
+        for(var o=e.OriginalSource as DependencyObject;o is Visual&&o!=sender;o=VisualTreeHelper.GetParent(o))
+            if(o is System.Windows.Controls.Primitives.ButtonBase)return;
         if((Keyboard.Modifiers & (ModifierKeys.Control|ModifierKeys.Shift))!=0)return;
         if(sender is DataGridRow {Item:DisplayRow row}&&!vm.Busy){
             chosenKeys.Clear();
@@ -78,13 +82,22 @@ public partial class MainWindow
     void OpenDetail(CheckedRow item){
         if(report==null)return;
         var e=item.Entry;var r=item.Row;var w=r.Web;var s=report.Run.Scope;
-        Pane("Hóa đơn "+item.Code,s.Label+(w?.Index!=null?"  ·  STT "+w.Index:"")+"  ·  "+item.XmlState+"  ·  "+item.Zip,item);
+        Pane("Hóa đơn "+e.Number,r.Series+" · "+(e.XmlDate?.ToString("dd/MM/yyyy")??r.Day),item);
+        var card=new DisplayRow(item,false,report.Issued,FileOnly){
+            SellerName=s.Company,Channel=s.Channel,
+            XMLName=DB.CopyName(report.Run,item,false)??(e.Path==""?"XML":Path.GetFileName(e.Path)),
+            PDFName=DB.CopyName(report.Run,item,true)??"PDF"
+        };
+        Contents.Children.Add(new ContentControl{Content=card,ContentTemplate=(DataTemplate)FindResource("InvoiceSummary")});
+        Group("Hàng hóa và tiền thuế");
+        if(e.Preview!=null)Products(e.Preview);
         string why=e.Ready?(item.Packed?"Đúng khóa và SHA-256. Đã đọc lại tệp trong ZIP.":
             item.Zip=="Ngoài phạm vi"?"XML có sẵn. Gói chỉ tệp mới không bao gồm số này.":"XML đã xác minh. Kiểm tra phạm vi và tạo lại ZIP nếu cần."):
             item.Result=="Chỉ kiểm kê"?"Chỉ kiểm kê danh sách, chưa yêu cầu tải XML.":
             item.Missing?"Chưa nhận được XML đúng khóa. Kiểm tra phiên và thử tải phần thiếu.":
             e.Issue.Contains("thay thế",StringComparison.OrdinalIgnoreCase)?e.Issue+". Giữ cả hai chứng từ. Kiểm tra tham chiếu trước khi nhập. "+e.Reason:
             e.Reason+" Đối chiếu với bản phát hành và giữ nguyên bản gốc.";
+        if(s.Mode=="Api"&&(!item.HasPdf||!e.Verified))ActionButton("Tải phần thiếu",()=>Retry(item));
         Note(why,item.Review||item.Missing);
         Line("Tệp XML",item.XmlState);
         if(item.Entry.Verified&&item.Entry.Ready==false)Note("Tệp đúng khóa, SHA-256 khớp. Chờ xử lý nghiệp vụ trước khi nhập.");
@@ -97,7 +110,7 @@ public partial class MainWindow
                 string path=DB.ApiPdf(run,r.Key)??throw new Stop("PDF đã thay đổi. Tải lại tệp trước khi mở.");
                 System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(path){UseShellExecute=true});
             });
-            if(!item.HasPdf||item.Missing)ActionButton("Tải phần thiếu trong kỳ",()=>Retry(item));
+            if(item.HasPdf)Line("Đường dẫn PDF",DB.ApiPdf(run,r.Key));
         }
         else if(item.Missing||item.Review&&e.Status=="Thiếu")ActionButton(s.Mode=="File"?"Bổ sung tệp XML / ZIP":"Thử tải lại riêng hóa đơn này",()=>Retry(item));
         Group("Nhận diện hóa đơn");
@@ -133,8 +146,6 @@ public partial class MainWindow
         if(r.Ref!="")Line("Tham chiếu nguồn",r.Ref);
         Line("Phản hồi CQT",e.TaxReply);
         Line("Báo cáo 04/SS",Or(w?.Report));Line("Văn bản thỏa thuận",Or(w?.Agreement));
-        Group("Dòng hàng  ·  "+(a?.Lines.ToString()??"—"));
-        if(e.Preview!=null)Products(e.Preview);
         if(e.Status=="Xung đột"){
             foreach(var ver in DB.Conflicts(report.Run,e)){
                 Line("Phiên bản",ver.Hash);
@@ -168,7 +179,7 @@ public partial class MainWindow
         else if(report==null)HelpClick(sender,e);else OpenBundles(sender,e);
     }
     void OpenBundles(object sender,RoutedEventArgs e){
-        if(report is not Audit a){Nav.SelectedIndex=2;return;}
+        if(report is not Audit a){Nav.SelectedIndex=4;return;}
         Pane("Đối chiếu chênh lệch",a.Run.Scope.Label+" · "+Time(a.Run.Started));
         Note(a.Summary,!a.ZipVerified);
         Line("Dòng nguồn",a.Raw?.ToString()??"Chưa lưu số dòng web");

@@ -2,6 +2,26 @@
 
 Phạm vi là ứng dụng Windows bán ra tại `collector/`, phát triển trên C5 MST r1, commit nền `ec66176`. Mọi phép thử dùng hồ sơ, mật khẩu, token, XML, PDF và hóa đơn giả lập. Bộ giả lập trả phản hồi tại HttpMessageHandler. Phiên Web kiểm thử chạy trên trang cục bộ chặn yêu cầu ngoài. Chưa xác nhận quyền hay dữ liệu của bất kỳ tài khoản Viettel thật nào.
 
+## API r5.2 · Xử lý tháng không xác nhận được
+
+Ảnh r5.1 cho thấy kỳ năm được chia theo tháng, truy vấn thứ 5 dừng ở trang 1 tháng 8 sau 58 dòng. Cả getInvoices và getInvoicesAll trả HTTP 400. Mục 7.7 và 7.37 của tài liệu v2.55 không nêu giới hạn một năm cho hai thao tác này. Ảnh chưa đủ để phân biệt kỳ trống với lỗi máy chủ hoặc giới hạn của dịch vụ.
+
+- Nút tải chính chỉ tách khoảng ngay trang đầu khi có mã vượt độ dài được nhận diện hoặc hai phương thức trả 400 thuộc danh sách cho phép. Giữ nguyên tham số, chia tối đa một lần trong tháng, duyệt các trang từng nửa. Không tự động gọi thêm nếu có Retry-After. Nếu cả hai nửa không xác nhận được, hạn chế số lần gọi cho các tháng lỗi liên tiếp. Không coi HTTP 400 là kỳ trống.
+- Lượt có dữ liệu và khoảng chưa xác nhận ghi trạng thái **Chưa đủ kỳ**, đánh dấu danh sách chưa đầy đủ trong lịch sử và manifest ZIP. Tra lại cả kỳ tạo lượt mới và tận dụng bộ nhớ đệm theo phiên bản cùng kiểm tra tệp. Không tự ghép hóa đơn từ lịch sử vào danh sách mới.
+- Thử HTTP mô phỏng từ 01/01 đến 21/12/2026. Kịch bản nhận 58 dòng trước tháng 8, tháng 8 bị từ chối và tháng 7 có 1 hóa đơn. Kết quả giữ 59 cặp XML/PDF, gói chưa đủ. Khi nguồn phục hồi, thêm đúng 22 cặp, tổng 81, lịch sử cũ giữ nguyên. Đây là số liệu giả lập.
+- Đã thử hai nửa có dữ liệu với nhiều trang, đúng biên 16–17/08, chỉ một nửa thành công, lỗi liên tiếp tháng 1–8, cả kỳ không xác nhận được, lệnh hủy, sai MST, lỗi trang 2, quyền, Retry-After và 429. Kiểm tra WPF hiển thị đúng kỳ lỗi và chọn lại đúng bộ lọc mà không tự gọi API.
+
+## API r5.1 · HTTP 400 khi tra ngày lập
+
+Mục 7.7 của tài liệu Viettel S-Invoice v2.55 cho phép ngày bắt đầu và kết thúc trùng nhau. Hai trường ngày ở dạng yyyy-MM-dd. Phản hồi thành công có errorCode rỗng, totalRow và invoices. Việc máy chủ trả HTTP 400 kèm trường data không xác nhận được số hóa đơn. Các mẫu lỗi code, message, data trong tài liệu có cả lỗi nghiệp vụ lẫn trường hợp không tìm thấy. Không thể suy ra nguyên nhân chỉ từ tên trường.
+
+Quy trình r5.1 giữ truy vấn getInvoices của r4 và r5. Chỉ ở trang đầu, khi gặp HTTP 400 với dấu hiệu không tìm thấy hoặc phản hồi chung thuộc danh sách cho phép, Collector đối chiếu qua getInvoicesAll theo mục 7.37. Lượt đối chiếu giữ đúng ngày lập và MST, đặt getAll bằng false, giữ bộ lọc loại và truyền rõ adjustmentType. Mục 7.37 mặc định trả mọi nhóm khi bỏ trường này, khác với nhóm gốc mặc định ở mục 7.7.
+
+- Chỉ chấp nhận kết quả đối chiếu có tổng totalRows và danh sách nhất quán. Các trang sau của cùng tháng dùng cùng phương thức. Nếu vẫn lỗi, không ghi kỳ trống hay bắt đầu tải tệp.
+- Không chuyển phương thức với lỗi quyền, phiên, OTP, giới hạn tần suất, ngày sai hoặc trang sau bị từ chối. Không tự chuyển sang Web. Dữ liệu lịch sử chỉ gợi ý ngày để chọn lại. Người dùng phải bấm tải sau khi kiểm tra kỳ.
+- Đã kiểm thử trên HTTP mô phỏng với tổng bằng 0, 21 hóa đơn qua 2 trang, sai MST ở trang cuối, sai nhóm, tổng mâu thuẫn, thiếu tổng, phản hồi có cảnh báo, HTTP 403, HTTP 400 lặp và lỗi ở trang thứ hai. Đã kiểm tra bộ lọc loại 1, điều chỉnh 11 và nhóm mặc định 1. Kỳ bị từ chối không tạo lượt tải. Khi xác nhận tổng bằng 0, lượt trống ghi rõ phương thức đã dùng.
+- Gợi ý ngày lấy theo MST và bộ lọc của kho API đang chọn. Khi chỉ định một ngày, ưu tiên ngày lập trước đó có XML trong cùng tháng. Không tự đổi kỳ, không đưa dữ liệu cũ vào kết quả mới. Không dùng tài khoản thật trong bộ kiểm thử.
+
 ## API r4 · Kho theo công ty và toàn bộ các trang
 
 - 237 hóa đơn qua 12 trang, 474 tệp đặt đúng kho mới. Đã mở lại kho, kiểm tra 2 phần ZIP, xuất Excel từ kho API và kiểm tra số hóa đơn, tổng thanh toán trong kế hoạch xuất cùng MST bán trong tệp Excel.

@@ -10,7 +10,7 @@ namespace Collector;
 // The catalog is independent of profiles.json and the company stores. Never serialize a SecureString.
 internal sealed class ApiCatalog(string home)
 {
-    sealed record Saved(string Name,string Tax,string User,string Folder,byte[]? Protected);
+    sealed record Saved(string Name,string Tax,string User,string Folder,byte[]? Protected,bool OriginalNames=false);
     readonly string directory=Path.Combine(home,"ViettelApiCompanies");
     string FileName(string tax){
         if(!Scope.ValidTax(tax))throw new Stop("Mã số thuế không hợp lệ.");
@@ -28,7 +28,13 @@ internal sealed class ApiCatalog(string home)
         if(!Directory.Exists(directory))return [];
         return Directory.EnumerateFiles(directory,"*.json")
             .Select(path=>Read(Path.GetFileNameWithoutExtension(path))!)
-            .Select(i=>new ApiCompany(i.Name,i.Tax,i.User,i.Folder)).OrderBy(c=>c.Name).ToList();
+            .Select(i=>new ApiCompany(i.Name,i.Tax,i.User,i.Folder,i.OriginalNames)).OrderBy(c=>c.Name).ToList();
+    }
+    string Last=>Path.Combine(directory,"active.txt");
+    public ApiCompany? Active()=>File.Exists(Last)?All().FirstOrDefault(c=>c.Tax==File.ReadAllText(Last)):null;
+    public void Select(ApiCompany? c){
+        if(c!=null)File.WriteAllText(Last,c.Tax);
+        else if(File.Exists(Last))File.Delete(Last);
     }
     public bool Has(ApiCompany company)=>Read(company.Tax) is {Protected.Length:>0} item&&item.User==company.User;
     static byte[] Entropy(ApiCompany c)=>Encoding.UTF8.GetBytes("MTL.Collector.Viettel.v1|"+c.Tax+"|"+c.User);
@@ -75,6 +81,6 @@ internal sealed class ApiCatalog(string home)
             blob=secret.Length>0?Protect(c,secret):existing?.User==c.User?existing.Protected:null;
             if(blob==null)throw new Stop("Hãy nhập mật khẩu để ghi nhớ cho tài khoản này.");
         }
-        Write(new(c.Name,c.Tax,c.User,c.Folder,blob),!add);
+        Write(new(c.Name,c.Tax,c.User,c.Folder,blob,c.OriginalNames),!add);
     }
 }

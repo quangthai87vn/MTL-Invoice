@@ -83,7 +83,7 @@ internal sealed class ViettelApiFiles
 
     // The representation ZIP may contain XSL and images. Inspect entries in
     // memory only, never use server-provided paths as local filenames.
-    internal static (byte[] Data,DateOnly Date) Xml(byte[] bytes,Row expected,CancellationToken ct)
+    internal static (byte[] Data,DateOnly Date,string Name) Xml(byte[] bytes,Row expected,CancellationToken ct)
     {
         if(!Files.Zip(bytes))throw new ApiProblem("Thiếu ZIP chứa XML.");
         try{
@@ -93,7 +93,7 @@ internal sealed class ViettelApiFiles
             var paths=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             byte[]? chosen=null;
             DateOnly date=default;
-            bool wrong=false;
+            bool wrong=false;string original="";
             foreach(var e in zip.Entries){
                 ct.ThrowIfCancellationRequested();
                 string name=e.FullName.Replace('\\','/').Normalize();
@@ -116,12 +116,12 @@ internal sealed class ViettelApiFiles
                 if(bill.Identity.Key!=expected.Key){wrong=true;continue;}
                 if(chosen!=null&&!chosen.AsSpan().SequenceEqual(content))
                     throw new ApiProblem("Nhiều XML cùng khóa nhưng khác nội dung.",skipPair:true);
-                chosen=content;
+                original=parts[^1];chosen=content;
                 date=bill.Identity.Date;
             }
             if(wrong)throw new ApiProblem("ZIP chứa hóa đơn sai mẫu, ký hiệu hoặc số.",skipPair:true);
             if(chosen==null)throw new ApiProblem("Không có XML hóa đơn trong ZIP.");
-            return (chosen,date);
+            return (chosen,date,original);
         }
         catch(Stop){throw new ApiProblem("XML sai cấu trúc, có DTD hoặc thiếu dữ liệu nhận diện.");}
         catch(Exception ex) when(ex is InvalidDataException or IOException or ArgumentException or NotSupportedException){

@@ -1,8 +1,26 @@
 # MTL Invoice Collector • Hướng dẫn Windows
 
-**C5 hỗ trợ MISA meInvoice và Viettel S-Invoice.** Xem [C5.md](C5.md) để thử với tệp giả, nhập XML/ZIP, ánh xạ bảng kê và dùng Viettel. Mở **Thu thập mới**. Xem [Đối chiếu XML và đọc kết quả](DOI-CHIEU.md). Chọn đúng nhà cung cấp và nguồn trước khi thao tác.
+**C5 hỗ trợ MISA meInvoice và Viettel S-Invoice.** Xem [C5.md](C5.md) để thử với tệp giả, nhập XML/ZIP, ánh xạ bảng kê và dùng Viettel. Mở **Web và tệp** để truy cập bảng cấu hình Web cũ. Xem [Đối chiếu XML và đọc kết quả](DOI-CHIEU.md). Chọn đúng nhà cung cấp và nguồn trước khi thao tác.
 
 Phần dưới hướng dẫn hóa đơn **bán ra** đã phát hành trên MISA meInvoice. Chương trình giữ nguyên byte XML và làm việc với kho riêng theo tài khoản Windows. Không cần cài .NET, Docker, PostgreSQL hoặc Thunderbird.
+
+## Giao diện r5 trên Windows
+
+1. Vào **Công ty & API** → **Thêm công ty**. Nhập MST người bán, thư mục cha và tài khoản S-Invoice. Chọn ghi nhớ để Windows bảo vệ mật khẩu cho đúng MST và tài khoản. Để trống mật khẩu đã lưu khi sửa. Bỏ ghi nhớ và nhập mật khẩu để dùng một lượt. Thay thư mục chỉ đổi vị trí làm việc, các tệp cũ giữ nguyên.
+2. **Kiểm tra kết nối** đọc trang đầu. **Tải thử 20 HĐ** đọc danh sách và tải tối đa 20 khóa riêng biệt vào thư mục thử. Xem lại ngày trong phần mở rộng. Các thử nghiệm này không thêm lịch sử sản xuất. Biểu tượng cấu hình cho biết đã lưu thông tin, trạng thái đăng nhập được xác định khi gọi API.
+3. Chọn **Tải hóa đơn** → **Viettel API** → kỳ theo ngày lập. Mặc định tháng này theo giờ Việt Nam. Nâng cao có loại hóa đơn, nhóm điều chỉnh, kiểm tra lại phiên bản và thử mọi trang ngoài kho. Nút tải chính lấy mọi trang của kỳ. Bản r5.1 phân biệt kỳ trống với lỗi tra cứu. Nếu trang đầu trả HTTP 400 kèm báo không tìm thấy hoặc lỗi chung không có chi tiết phù hợp, Collector có thể kiểm tra lại qua getInvoicesAll với cùng MST, ngày lập, loại và nhóm. Nếu chưa xác nhận được danh sách, không ghi nhận kỳ trống. Nút **Chọn ngày** kèm ngày có XML trong lịch sử chỉ thay đổi bộ lọc. Để tải, xem lại ngày rồi bấm **Tải hóa đơn**.
+4. **Mở thư mục** mở Ban-xuat trong thư mục Viettel theo MST. Bản đọc được chia theo năm, tháng và loại tệp. Nếu thiếu XML, PDF có thể tạm dùng ngày phát hành trong danh sách. Tên gốc lấy từ ZIP hoặc tên PDF an toàn. Nếu thiếu, dùng mẫu số, ký hiệu và số. Khi tên xung đột, giữ bản cũ và phân biệt cả cặp mới bằng hậu tố. Dấu ba chấm có **Mở kho gốc** và **Tạo lại bản xuất** từ tệp đã kiểm tra.
+5. Xem **Cần kiểm tra** để tải bù cả lượt. Mở chi tiết để chỉ tải phần thiếu của một hóa đơn. Giữ Ctrl hoặc Shift hay dùng ô chọn để xuất riêng. **Xuất Excel** lấy các trang đã lọc, cho chọn một tiền tệ và hiển thị dòng bị loại. Kiểm tra tệp không xác nhận chữ ký số.
+6. Dùng **Web và tệp** ở cuối menu để trở về kho Web, đăng nhập MISA hoặc Viettel thủ công, hoặc nhập tệp trên máy. Mở menu ba chấm để đối chiếu kho, đọc lại mã, đồng bộ, xuất CSV hoặc đóng phiên.
+
+### Tải cả năm bằng Viettel API r5.2
+
+Chọn **Tải hóa đơn → Viettel API**, nhập khoảng ngày lập rồi bấm **Tải hóa đơn**. Collector đọc từ tháng mới đến tháng cũ. Mỗi trang tối đa 20 dòng, nút tải chính lấy các trang tiếp theo. Kiểm tra loại và nhóm trong **Tùy chọn nâng cao**. Nhóm gốc và nhóm thay thế là các bộ lọc riêng.
+
+- Khi Viettel từ chối trang đầu vì khoảng ngày quá dài theo mã nhận diện được, hoặc cả hai lệnh tra danh sách cùng trả HTTP 400 chung thuộc nhóm có thể kiểm tra lại, Collector thử chia đôi khoảng ngày. Nếu cả hai nửa đều tiếp tục lỗi, những tháng liên tiếp bị từ chối chỉ được tra theo tháng cho đến khi có tháng trả danh sách hợp lệ.
+- **Đã tải một phần · Chưa đủ kỳ** nghĩa là các số XML và PDF chỉ tính trên danh sách đã nhận. Xem dòng **Chưa xác nhận** để biết khoảng còn thiếu. Không dùng tổng tiền hoặc gói ZIP này làm kết quả đủ kỳ. Khi không nhận được dòng nào mà vẫn còn khoảng chưa xác nhận, ứng dụng không ghi lượt trống.
+- Nút **Chọn** kèm khoảng ngày điền lại phần chưa xác nhận gần nhất trong một tháng. Kiểm tra rồi bấm tải nếu muốn thử riêng. Để đối chiếu lại đủ kỳ, mở lượt **Chưa đủ kỳ** trong **Lịch sử tải** rồi chọn **Cần kiểm tra → Tra lại cả kỳ**. Ứng dụng lập lượt mới với kỳ và bộ lọc ban đầu, dùng lại tệp đúng phiên bản còn nguyên vẹn. Lượt trước giữ nguyên.
+- Lỗi phiên, quyền, yêu cầu xác thực, sai MST, giới hạn tần suất hoặc lỗi giữa các trang của cùng kỳ vẫn dừng. Nếu một tháng liên tục trả 400, kiểm tra khoảng ngày đó trên S-Invoice. So sánh theo cùng loại, nhóm và ngày lập. Nếu cần, cung cấp cho Viettel thời điểm thử, tên lệnh, kỳ và mã HTTP. Giữ kín thông tin đăng nhập.
 
 ## 1. Mở ứng dụng
 

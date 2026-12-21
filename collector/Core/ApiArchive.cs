@@ -4,9 +4,10 @@ using System.Text.RegularExpressions;
 
 namespace Collector;
 
-public sealed record ApiCompany(string Name,string Tax,string User,string Folder)
+public sealed record ApiCompany(string Name,string Tax,string User,string Folder,bool OriginalNames=false)
 {
     public string Parent=>Path.Combine(new DirectoryInfo(Folder).FullName,"Viettel-"+Tax);
+    public string Exports=>Path.Combine(Parent,"Ban-xuat");
     public string Root=>Path.Combine(Parent,Store.DirectoryName);
     public override string ToString()=>Name+"  ·  "+Tax;
     public void Validate(){
@@ -37,7 +38,10 @@ public sealed record ApiCompany(string Name,string Tax,string User,string Folder
     }
 }
 
-public record ApiSettings(int InvoiceType=0,int Adjustment=1);
+public record ApiSettings(int InvoiceType=0,int Adjustment=1)
+{
+    public const string PartialState="Chưa đủ kỳ";
+}
 public sealed partial class Store
 {
     internal void CheckApiCompany(ApiCompany company){
@@ -48,9 +52,34 @@ public sealed partial class Store
         Exec("""
         CREATE TABLE IF NOT EXISTS api_runs(run TEXT PRIMARY KEY,invoice_type INTEGER,adjustment INTEGER);
         CREATE TABLE IF NOT EXISTS api_files(run TEXT,k TEXT,signature TEXT,xml TEXT DEFAULT '',pdf TEXT DEFAULT '',PRIMARY KEY(run,k));
+        CREATE TABLE IF NOT EXISTS api_export(run TEXT PRIMARY KEY,original INTEGER);
+        CREATE TABLE IF NOT EXISTS api_filenames(k TEXT,hash TEXT,name TEXT,PRIMARY KEY(k,hash));
+        CREATE TABLE IF NOT EXISTS api_copies(path TEXT COLLATE NOCASE PRIMARY KEY,k TEXT,hash TEXT);
         CREATE INDEX IF NOT EXISTS api_signature ON api_files(signature);
         """);
     }
+    public Dictionary<string,(int Xml,int Pdf,int Complete)> ApiHistoryCounts()=>Query("""
+        SELECT run,SUM(xml<>''),SUM(pdf<>''),SUM(xml<>'' AND pdf<>'') FROM api_files GROUP BY run
+        """,r=>(Run:r.GetString(0),Xml:r.GetInt32(1),Pdf:r.GetInt32(2),Complete:r.GetInt32(3)))
+        .ToDictionary(x=>x.Run,x=>(x.Xml,x.Pdf,x.Complete));
+
+    // A suggestion for the date picker only. Never infer a remote result from local history.
+    public DateOnly? LastApiDay(string tax,ApiSettings filters,DateOnly from,DateOnly to){
+        if(!Scope.ValidTax(tax)||from>to)return null;
+        var since=from==to?new DateOnly(to.Year,to.Month,1):from;
+        string Iso(DateOnly date)=>date.ToString("yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture);
+        var day=Query("""
+            SELECT json_extract(d.bill,'$.Identity.Date') AS day
+            FROM api_files f JOIN api_runs a ON a.run=f.run
+            JOIN docs d ON d.k=f.k AND d.hash=f.xml
+            WHERE d.tax=$0 AND a.invoice_type=$1 AND a.adjustment=$2 AND f.xml<>''
+              AND day BETWEEN $3 AND $4 AND ($5=0 OR day<>$4)
+            ORDER BY day DESC LIMIT 1
+            """,r=>r.GetString(0),tax,filters.InvoiceType,filters.Adjustment,Iso(since),Iso(to),from==to?1:0).FirstOrDefault();
+        return DateOnly.TryParseExact(day,"yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.None,out var found)?found:null;
+    }
+
     public ApiSettings ApiFilter(string id)=>Query("SELECT invoice_type,adjustment FROM api_runs WHERE run=$0",
         r=>new ApiSettings(r.GetInt32(0),r.GetInt32(1)),id).SingleOrDefault()??new();
 
@@ -61,12 +90,17 @@ public sealed partial class Store
     }
     internal (string Xml,string Pdf) BeginApiFile(Run run,ApiInvoice invoice,ApiSettings settings){
         string signature=Files.Sha(JsonSerializer.SerializeToUtf8Bytes(new{invoice,settings}));
+        var current=Query("SELECT signature,xml,pdf FROM api_files WHERE run=$0 AND k=$1",r=>(Sig:r.GetString(0),Xml:r.GetString(1),Pdf:r.GetString(2)),run.Id,invoice.Id.Key).SingleOrDefault();
+        if(current.Sig!=null){
+            if(current.Sig!=signature)throw new Stop("Phiên bản nguồn đã thay đổi. Hãy tải một lượt mới.");
+            return (current.Xml,current.Pdf);
+        }
         var cache=Query("SELECT xml,pdf FROM api_files WHERE signature=$0 AND (xml<>'' OR pdf<>'') ORDER BY rowid DESC LIMIT 1",
             r=>(Xml:r.GetString(0),Pdf:r.GetString(1)),signature).FirstOrDefault();
-        Exec("INSERT INTO api_files(run,k,signature) VALUES($0,$1,$2)",run.Id,invoice.Id.Key,signature);
+        Exec("INSERT INTO api_files(run,k,signature) VALUES($0,$1,$2) ON CONFLICT(run,k) DO UPDATE SET signature=excluded.signature",run.Id,invoice.Id.Key,signature);
         return (cache.Xml??"",cache.Pdf??"");
     }
-    static string PdfRelative(string tax,string key,string hash){
+    internal static string PdfRelative(string tax,string key,string hash){
         if(!Regex.IsMatch(hash,@"\A[0-9A-F]{64}\z"))throw new Stop("Sai mã băm PDF.");
         string id=Files.Sha(Encoding.UTF8.GetBytes(key))[..16];
         return Path.Combine("VIETTEL",tax,"PDF",id+"-"+hash+".pdf");
@@ -117,14 +151,44 @@ public sealed partial class Store
     }
 }
 
-internal sealed class ApiArchive(Store db,ApiCompany company,ApiSettings filters,bool refresh)
+internal sealed class ApiArchive(Store db,ApiCompany company,ApiSettings filters,bool refresh,string? retry,string? onlyKey)
 {
     internal Run? Run {get;private set;}
     internal Store Db=>db;
     internal ApiSettings Filters=>filters;
     internal bool Refresh=>refresh;
+    internal bool Retrying=>retry!=null;
+    internal bool AllowPartial=>retry==null||onlyKey==null&&db.Get(retry).State==ApiSettings.PartialState;
     internal Row[] Expected {get;private set;}=[];
     internal void Start(ApiSample sample,DateOnly from,DateOnly to){
+        var previous=retry==null?null:db.Get(retry);
+        if(previous!=null&&retry!=null){
+            if(previous.Scope.Tax!=company.Tax||previous.Scope.Mode!="Api"||previous.Scope.From!=from||previous.Scope.To!=to||db.ApiFilter(retry)!=filters)
+                throw new Stop("Khác hồ sơ, kỳ hoặc bộ lọc của lượt tải.");
+            // Recheck the original scope in a fresh run when its list had gaps.
+            // Newly discovered keys must not be filtered out by the old wanted set.
+            if(onlyKey==null&&previous.State==ApiSettings.PartialState)retry=null;
+        }
+        if(previous!=null&&retry!=null){
+            var wanted=db.Rows(retry).ToDictionary(r=>r.Key);
+            int fullCount=sample.Items.Count;
+            if((onlyKey==null||previous.State==ApiSettings.PartialState)&&fullCount!=wanted.Count)throw new Stop("Số hóa đơn nguồn đã thay đổi. Hãy tải một lượt mới.");
+            // A single-file retry cannot certify a previous gap just because
+            // the count matches. Verify the entire set before narrowing to one key.
+            if(previous.State==ApiSettings.PartialState&&sample.Items.Any(i=>!wanted.ContainsKey(i.Id.Key)))
+                throw new Stop("Danh sách đã thay đổi. Chọn Tra lại cả kỳ để đối chiếu.");
+            sample.Items.RemoveAll(i=>!wanted.ContainsKey(i.Id.Key)||onlyKey!=null&&i.Id.Key!=onlyKey);
+            if(sample.Items.Count!=(onlyKey==null?wanted.Count:1))
+                throw new Stop("Danh sách nguồn đã thay đổi. Chưa tải bù. Hãy tải một lượt mới để đối chiếu.");
+            foreach(var i in sample.Items){
+                var row=wanted[i.Id.Key];
+                if(row.Web?.RawForm!=i.TemplateCode||row.Listed!=new Money(i.Currency,i.Net,i.Vat,i.Total,-1))
+                    throw new Stop("Dữ liệu hóa đơn đã thay đổi. Hãy tải một lượt mới.");
+            }
+            Expected=sample.Items.Select(i=>wanted[i.Id.Key]).ToArray();
+            Run=previous;
+            return;
+        }
         Run=db.Start(new(company.Name,company.Tax,from,to,Provider:"VIETTEL",Mode:"Api"));
         Expected=sample.Items.Select((item,index)=>{
             string kind=(item.Adjustment==""?filters.Adjustment.ToString():item.Adjustment) switch {
@@ -132,14 +196,24 @@ internal sealed class ApiArchive(Store db,ApiCompany company,ApiSettings filters
                 "9"=>"Điều chỉnh tiền","11"=>"Chiết khấu thương mại",_=>"Chưa xác định"};
             return item.Id with {Source="api",Date=default,Status=kind,
                 Listed=new(item.Currency,item.Net,item.Vat,item.Total,-1),
-                Web=new(false,0,index+1,item.InvoiceNo,item.TemplateCode,"",item.Buyer,item.BuyerTax,"","","","","","","",kind=="Xóa bỏ"?"Hóa đơn xóa bỏ cần kiểm tra.":"")};
+                Web=new(false,0,index+1,item.InvoiceNo,item.TemplateCode,item.Issued?.ToString("dd/MM/yyyy",System.Globalization.CultureInfo.InvariantCulture)??"",item.Buyer,item.BuyerTax,"","","","","","","",kind=="Xóa bỏ"?"Hóa đơn xóa bỏ cần kiểm tra.":"")};
         }).ToArray();
         db.BeginApi(Run,filters,refresh,Expected);
+        db.ExportRule(Run.Id,company.OriginalNames);
     }
     internal void Finish(ApiSample sample,ApiProbeRow[] rows,CancellationToken ct){
+        if(retry!=null){
+            var all=db.Check(Run!,ct:ct);
+            int count=all.Count(e=>e.Verified&&db.ApiPdf(Run!,e.Row.Key)!=null);
+            bool complete=sample.Source>=all.Count&&all.Count>0&&sample.Skipped==all.Count-rows.Length;
+            db.State(retry,count<all.Count||!complete?"Cần kiểm tra":"Hoàn tất",$"{count}/{all.Count} đủ cặp XML và PDF · Tải bù · "+sample.Note,complete);
+            if(all.Any(e=>e.Ready))Packages.Create(db,retry,false,ct);
+            return;
+        }
         int pairs=rows.Count(r=>r.HasXml&&r.HasPdf);
         string note=$"{sample.Note} · {pairs}/{rows.Length} đủ cặp XML và PDF · Loại {(filters.InvoiceType==0?"tất cả":filters.InvoiceType)} · Nhóm {filters.Adjustment}";
-        db.State(Run!.Id,sample.Skipped>0||pairs<rows.Length?"Cần kiểm tra":"Hoàn tất",note,sample.Skipped==0);
+        bool listed=!sample.Incomplete&&sample.Skipped==0;
+        db.State(Run!.Id,sample.Incomplete?ApiSettings.PartialState:!listed||pairs<rows.Length?"Cần kiểm tra":"Hoàn tất",note,listed);
         if(rows.Any(r=>r.HasXml))Packages.Create(db,Run.Id,false,ct);
     }
 }
