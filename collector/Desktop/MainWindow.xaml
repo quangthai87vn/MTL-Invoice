@@ -1,5 +1,5 @@
 <Window x:Class="Collector.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
- Title="MTL Invoice Collector C5 · MST r1  ·  Hóa đơn bán ra" Width="1540" Height="1000" MinWidth="790" MinHeight="430" PreviewKeyDown="Keys"
+ Title="MTL Invoice Collector C5 · API r4  ·  Hóa đơn bán ra" Width="1540" Height="1000" MinWidth="790" MinHeight="430" PreviewKeyDown="Keys"
  WindowStartupLocation="CenterScreen" FontFamily="Segoe UI" FontSize="14" Language="vi-VN" Foreground="{StaticResource Ink}"
  Background="#F3F6FA" UseLayoutRounding="True" TextOptions.TextFormattingMode="Display" Closing="OnClosing">
 <Window.Resources>
@@ -35,13 +35,14 @@
       </ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter>
     </Style></ListBox.ItemContainerStyle>
     <ListBoxItem Tag="&#xE896;">Thu thập</ListBoxItem>
-    <ListBoxItem Tag="&#xE7BA;"><StackPanel Orientation="Horizontal"><TextBlock Text="Cần kiểm tra"/><TextBlock Name="NavCount" Foreground="#FFD49B" Margin="14,0,0,0"/></StackPanel></ListBoxItem><ListBoxItem Tag="&#xE8B7;">Gói nhập</ListBoxItem><ListBoxItem Tag="&#xE81C;">Lịch sử</ListBoxItem><ListBoxItem Tag="&#xE713;" Margin="0,22,0,0">Cấu hình</ListBoxItem>
+    <ListBoxItem Tag="&#xE7BA;"><StackPanel Orientation="Horizontal"><TextBlock Text="Cần kiểm tra"/><TextBlock Name="NavCount" Foreground="#FFD49B" Margin="14,0,0,0"/></StackPanel></ListBoxItem><ListBoxItem Tag="&#xE8B7;">Gói nhập</ListBoxItem><ListBoxItem Tag="&#xE81C;">Lịch sử</ListBoxItem><ListBoxItem Name="SetupLink" ToolTip="Cấu hình" Tag="&#xE713;" Margin="0,22,0,0">Cấu hình</ListBoxItem>
   </ListBox>
 </DockPanel>
 
 <Grid Grid.Column="1"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
 <Border Name="TopBar" Background="White" BorderThickness="0,0,0,1" BorderBrush="{StaticResource Line}" Height="58" Padding="24,0">
  <DockPanel>
+  <Button DockPanel.Dock="Right" Content="Công ty · API Viettel" Click="OpenApiCompany" VerticalAlignment="Center" Style="{StaticResource Quiet}" IsEnabled="{Binding Idle}" Background="#E8F1FD" Foreground="#164E93" ToolTip="Chọn công ty, mở kho riêng hoặc thu thập XML và PDF qua API"/>
   <Button DockPanel.Dock="Right" Name="SyncTax" Content="↻  Đồng bộ trạng thái Viettel" Click="SyncTaxClick" VerticalAlignment="Center" Style="{StaticResource Quiet}" IsEnabled="{Binding Idle}" Background="#FCECEF" Foreground="#AD122D"/>
   <Button DockPanel.Dock="Right" Name="ReadTax" Content="Đọc lại mã từ kho" Click="ReadTaxClick" VerticalAlignment="Center" Style="{StaticResource Quiet}" IsEnabled="{Binding Idle}" Background="#F0F4FA"/>
   <Button DockPanel.Dock="Right" Click="RefreshAudit" VerticalAlignment="Center" Style="{StaticResource Quiet}" IsEnabled="{Binding Idle}" Background="#F0F4FA" Content="↻   Kiểm tra kho"/>
@@ -248,6 +249,9 @@
    <DataGridTemplateColumn.CellTemplate><DataTemplate><ContentPresenter Content="{Binding WebState}" ContentTemplate="{StaticResource Pair}"/></DataTemplate></DataGridTemplateColumn.CellTemplate>
   </DataGridTemplateColumn>
 
+  <DataGridTemplateColumn x:Name="ColPdf" Width="10*" Header="PDF" CanUserSort="False" Visibility="Collapsed" SortMemberPath="Pdf">
+   <DataGridTemplateColumn.CellTemplate><DataTemplate><ContentPresenter Content="{Binding Pdf}" ContentTemplate="{StaticResource Pair}"/></DataTemplate></DataGridTemplateColumn.CellTemplate>
+  </DataGridTemplateColumn>
   <DataGridTemplateColumn x:Name="ColBoth" Width="13*" Header="XML · ZIP" CanUserSort="True" SortMemberPath="Both">
 
    <DataGridTemplateColumn.CellTemplate><DataTemplate><ContentPresenter Content="{Binding Both}" ContentTemplate="{StaticResource Pair}"/></DataTemplate></DataGridTemplateColumn.CellTemplate>
@@ -319,6 +323,9 @@
  <Button Name="LoginButton" Content="Mở MISA và đăng nhập" Click="Login" Foreground="#174C90"/>
  <Button Name="VerifyButton" Content="Kiểm tra MST" Click="VerifyCompany"/>
  <Button Name="StartButton" Content="Thu thập XML" Style="{StaticResource Primary}" Click="Start"/>
+ <Button Click="OpenApiCompany" Content="Thu thập API" Visibility="{Binding Visibility,ElementName=ApiButton}" Foreground="#174C90"/>
+ <Button Name="ApiButton" Content="Kiểm tra API Viettel" Visibility="Collapsed" Click="OpenViettelApi"
+         Foreground="#174C90" Background="#EFF6FF" ToolTip="Tải thử tất cả các trang theo bộ lọc vào thư mục riêng ngoài kho công ty"/>
  <Button Name="StatementButton" Content="Bảng kê CSV / XLSX…" Click="MapStatement"/>
  <Button Name="ClearButton" Content="Bỏ bảng kê" Click="DropStatement"/>
  <Button Name="ImportButton" Content="Nhập XML / ZIP" Click="ImportFiles"/>

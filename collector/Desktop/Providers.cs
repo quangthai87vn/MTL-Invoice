@@ -40,6 +40,7 @@ public partial class MainWindow
         Hint.Text=file?"Bảng kê là tùy chọn. Có thể nhập nhiều tệp cùng lúc.":"Đăng nhập trực tiếp trong cửa sổ MISA của Collector.";
         void Show(UIElement ui,bool yes)=>ui.Visibility=yes?Visibility.Visible:Visibility.Collapsed;
         Show(PortalArea,vt&&!file);Show(Hint,!vt||file);
+        Show(ApiButton,vt);
         foreach(var el in new UIElement[]{LoginButton,VerifyButton,StartButton,ListOnly,Force})Show(el,!file);
         LoginButton.Content=vt?"Mở Viettel và đăng nhập":"Mở MISA và đăng nhập";
         Show(StatementButton,file);Show(ClearButton,file&&statement!=null);

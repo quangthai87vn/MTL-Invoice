@@ -71,8 +71,11 @@ public sealed partial class Store : IDisposable
         if(!File.Exists(marker))File.WriteAllText(marker,"MTL Collector 1");
         return root;
     }
-    public Store(string parent)
+    public Store(string parent):this(parent,null){}
+    internal Store(string parent,ApiCompany? company)
     {
+        if(company==null&&File.Exists(Path.Combine(parent,DirectoryName,ApiCompany.Marker)))
+            throw new Stop("Đây là kho API riêng. Hãy mở bằng Công ty · API Viettel.");
         Root=Prepare(parent);
         try{locked=new FileStream(Full(".lock"),FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None);}
         catch(IOException){throw new Stop("Kho đang được ứng dụng khác sử dụng.");}

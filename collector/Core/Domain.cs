@@ -13,7 +13,7 @@ public sealed record Scope(string Company, string Tax, DateOnly From, DateOnly T
 {
     public void Validate()
     {
-        if (Provider is not ("MISA" or "VIETTEL") || Mode is not ("Web" or "File"))throw new Stop("Nguồn không hợp lệ.");
+        if (Provider is not ("MISA" or "VIETTEL") || Mode is not ("Web" or "File") && !(Mode=="Api" && Provider=="VIETTEL"))throw new Stop("Nguồn không hợp lệ.");
         if(Form!=""&&!Regex.IsMatch(Form,@"\A[0-9]{1,3}\z"))throw new Stop("Mẫu số cần từ 1 đến 3 chữ số.");
         if(Provider=="VIETTEL" && Portal!="")Publisher.Validate(Portal);
         if (Company.Trim().Length is < 2 or > 180 || !ValidTax(Tax)) throw new Stop("Cần tên doanh nghiệp và MST 10 số, có thể kèm -xxx.");
@@ -21,9 +21,9 @@ public sealed record Scope(string Company, string Tax, DateOnly From, DateOnly T
         if (Series != "" && !Regex.IsMatch(Series, @"^[A-Z0-9_-]{1,24}$")) throw new Stop("Ký hiệu không hợp lệ.");
     }
     public static bool ValidTax(string tax) => Regex.IsMatch(tax,@"\A[0-9]{10}(-[0-9]{3})?\z");
-    public bool Includes(Row r) => r.Tax == Tax && (Form==""||r.Form==Form) && r.Date>=From && r.Date<=To && (Series=="" || Series==r.Series || Series==r.Form+r.Series);
+    public bool Includes(Row r) => r.Tax == Tax && (Form==""||r.Form==Form) && ((r.Date>=From && r.Date<=To) || (Mode=="Api" && r.Source=="api" && r.Date==default)) && (Series=="" || Series==r.Series || Series==r.Form+r.Series);
     public string Label=>Provider=="MISA"?"MISA meInvoice":"Viettel S-Invoice";
-    public string Channel=>Mode=="File"?"Tệp trên máy":"Đăng nhập Web";
+    public string Channel=>Mode=="Api"?"API Viettel":Mode=="File"?"Tệp trên máy":"Đăng nhập Web";
     public bool SameSource(Scope other)=>Tax==other.Tax&&Provider==other.Provider&&Mode==other.Mode&&Series==other.Series&&Form==other.Form;
     public bool SamePeriod(Scope other)=>Tax==other.Tax&&Provider==other.Provider&&From==other.From&&To==other.To&&Series==other.Series&&Form==other.Form;
     public override string ToString() => $"{Provider} · {Tax}  ·  {From:dd/MM/yyyy} – {To:dd/MM/yyyy}  ·  {(Series==""?"Tất cả":Series)}";
@@ -36,7 +36,7 @@ public record Row(string Tax,string Form,string Series,string Number,DateOnly Da
     public bool Valid => Scope.ValidTax(Tax) && Regex.IsMatch(Form,@"^[0-9]{1,3}$") &&
         Regex.IsMatch(Series,@"^[A-Z0-9_-]{1,24}$") && Regex.IsMatch(Number,@"^[0-9]{1,24}$") && Number.TrimStart('0')!="";
     public string Symbol => Form+Series;
-    public string Day => Date.ToString("dd/MM/yyyy",CultureInfo.InvariantCulture);
+    public string Day => Date==default?"—":Date.ToString("dd/MM/yyyy",CultureInfo.InvariantCulture);
     public string Hold => Regex.IsMatch(Status+" "+Authority+" "+Kind,"nháp|chờ phát hành|chưa phát hành|phiếu xuất kho|biên lai|điều chỉnh|thay thế|đã hủy|đã huỷ|bị hủy|bị huỷ|từ chối|không cấp mã",RegexOptions.IgnoreCase)
         ? "Trạng thái phát hành cần kiểm tra trước khi nhập." : "";
 }

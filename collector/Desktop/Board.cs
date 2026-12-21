@@ -75,6 +75,7 @@ internal sealed class DisplayRow(CheckedRow item,bool web,bool issued,bool fileO
     public Pair Xml=>E.Verified?new("✓  Đã xác minh",item.Review?"Chờ nghiệp vụ":item.How,"#067657","#E4F6EE",true,false,E.Reason==""?"Đã xác minh":E.Reason):
         new(item.Result,item.Result=="Chỉ kiểm kê"?"Chưa tải":item.Review&&R.Hold!=""?E.Issue:item.How,
             item.Missing?"#BC1834":"#94500B",item.Missing?"#FFECEF":"#FFF3DF",true,false,E.Reason);
+    public Pair Pdf=>item.HasPdf?new("Đã lưu",Ink:"#087451",Strong:true):new("Thiếu",Ink:"#AF391C",Strong:true);
     public Pair Both=>new(E.Verified?"Đạt  ›":item.Result+"  ›",item.Zip,Xml.Ink,Strong:true);
     public Pair See=>new("Xem  ›","","#225B9E",Strong:true);
     public string Clock=>Or(W?.Clock,"—");
@@ -161,9 +162,9 @@ public partial class MainWindow
     }
     void UpdateIdentityHeading(){
         var scope=Nav.SelectedIndex==4?null:report?.Run.Scope;
-        Company.Text=scope?.Company??Or(Companies.Text,"Chọn hồ sơ doanh nghiệp");
+        Company.Text=apiCompany?.Name??scope?.Company??Or(Companies.Text,"Chọn hồ sơ doanh nghiệp");
         Company.ToolTip=Company.Text;
-        Seller.Text="MST  "+(scope?.Tax??Tax.Text);
+        Seller.Text="MST  "+(apiCompany?.Tax??scope?.Tax??Tax.Text);
     }
     void ShowReport(Audit? a){
         if(report?.Run.Id!=a?.Run.Id)chosenKeys.Clear();
@@ -173,12 +174,12 @@ public partial class MainWindow
         var r=a?.Run;
         var s=r?.Scope;
         UpdateIdentityHeading();
-        Period.Text=r==null?"Chọn Thu thập mới để bắt đầu.":$"{s!.Label}  │  {a!.Basis} {s.From:dd/MM/yyyy} – {s.To:dd/MM/yyyy}  │  {Time(r.Started)}  ·  {r.State}";
+        Period.Text=r==null?(apiCompany==null?"Chọn Thu thập mới để bắt đầu.":"API Viettel  ·  "+apiCompany.Root):$"{(s!.Mode=="Api"?s.Channel:s.Label)}  │  {a!.Basis} {s.From:dd/MM/yyyy} – {s.To:dd/MM/yyyy}  │  {Time(r.Started)}  ·  {r.State}";
         Period.ToolTip=Period.Text+(r==null?"":"\n"+r.Note);
         GoodLabel.Text=a is {Known:false}&&r?.State!="Đang chạy"?"XML đạt kiểm tra tệp":"XML đã xác minh";
         bool viet=s?.Provider=="VIETTEL";
         ReadTax.Visibility=V(viet);SyncTax.Visibility=V(viet&&s!.Mode=="Web"&&a!.Issued);
-        FieldInfo.Visibility=V(viet);
+        FieldInfo.Visibility=V(viet&&s!.Mode!="Api");
         FieldInfo.Content="Thiếu trạng thái · "+(a?.Items.Count(x=>x.Facts.Incomplete)??0);
         GoodCount.Text=(a?.Verified??0).ToString();
         Denominator.Text=a is {Known:true}?" / "+a.Items.Count:"";
@@ -191,24 +192,29 @@ public partial class MainWindow
         InZipCount.Text=a?.Bundle==null?"—":a.Packed+(a.Options.NewOnly?" / "+a.Eligible:a.Known?" / "+a.Items.Count:"");
         InZipNote.Text=a?.Errors.Length>0?"Gói lỗi":a?.Options.NewOnly==true?"Chỉ tệp mới":"Chưa xác nhận nhập";
         SetRing();
-        bool ok=a is {Known:true,ZipVerified:true}&&a.Good==a.Items.Count&&a.Eligible==a.Packed;
+        bool api=s?.Mode=="Api";
+        int pdfCount=api?a!.Items.Count(i=>i.HasPdf):0;
+        bool ok=(!api||pdfCount==a!.Items.Count)&&a is {Known:true,ZipVerified:true}&&a.Good==a.Items.Count&&a.Eligible==a.Packed;
         bool info=a==null||!a.Known||a.Inventory||a.Items.Count==0;
         Notice.Background=ColorOf(info?"#F0F6FF":ok?"#EDF9F3":"#FFF9ED");
         Sign.Text=info?"\uE946":ok?"\uE73E":"\uE7BA";
         Summary.Foreground=Sign.Foreground=NoticeButton.Foreground=ColorOf(info?"#214E83":ok?"#11674F":"#784510");
         Summary.Text=a?.Summary??"Tự đăng nhập nhà cung cấp hoặc chọn tệp XML trên máy.";
         if(r?.State=="Đang chạy")Summary.Text="Đang thu thập · "+a!.Items.Count+" khóa nguồn ghi nhận. Đợi kiểm tra cuối kỳ.";
+        if(api)Summary.Text=$"PDF {pdfCount}/{a!.Items.Count}  ·  "+Summary.Text;
+        else if(a==null&&apiCompany!=null)Summary.Text="Chọn Thu thập API để tải XML và PDF cho công ty này.";
         Summary.ToolTip=Summary.Text;
         NoticeButton.Content=a?.Explained==true?$"Xem {a.Review} hóa đơn   →":a==null?"Cách đọc kết quả   →":"Đối chiếu chênh lệch   →";
-        MissingButton.Visibility=V(a is {Known:true,Inventory:false,Missing:>0});
-        ContinueButton.Visibility=V(r is {State:"Gián đoạn",Scope.Mode:"Web"}&&!r.Note.Contains("quyền"));
+        MissingButton.Visibility=V(a is {Known:true,Inventory:false,Missing:>0}||api&&pdfCount<a!.Items.Count);
+        ContinueButton.Visibility=V(r is {State:"Gián đoạn",Scope.Mode:"Web" or "Api"}&&!r.Note.Contains("quyền"));
         OutsideButton.Content=$"Tệp ngoài danh sách ({a?.Outside.Count})";OutsideButton.Visibility=V(a?.Outside.Count>0);
-        WebTab.Content=FileOnly?"Số tiền XML":s?.Provider=="VIETTEL"&&s.Mode=="Web"?"Theo Viettel":"Theo bảng kê";
+        WebTab.Content=api?"Theo API Viettel":FileOnly?"Số tiền XML":s?.Provider=="VIETTEL"&&s.Mode=="Web"?"Theo Viettel":"Theo bảng kê";
         changing=true;
         var old=FilterBox.SelectedIndex;
-        FilterBox.ItemsSource=new[]{"Tất cả hóa đơn","Cần kiểm tra","Thiếu XML","XML đạt","Đã vào gói","Chưa vào gói","Thay thế / bị thay","Chưa rõ gửi CQT","Xung đột","Có sẵn","Tải mới","Lỗi gói / vắng","Cần tải lại","Thiếu trạng thái","Mã không khớp","CQT từ chối","Chờ phản hồi","CQT chấp nhận","Điều chỉnh","Chờ nghiệp vụ","Chưa gửi","Dữ liệu cũ"}
-            .Select((name,k)=>$"{name} ({a?.Items.Count(i=>Accept(i,k))??0})").ToArray();
-        FilterBox.SelectedIndex=old<0?0:old;
+        var choices=new[]{"Tất cả hóa đơn","Cần kiểm tra","Thiếu XML","XML đạt","Đã vào gói","Chưa vào gói","Thay thế / bị thay","Chưa rõ gửi CQT","Xung đột","Có sẵn","Tải mới","Lỗi gói / vắng","Cần tải lại","Thiếu trạng thái","Mã không khớp","CQT từ chối","Chờ phản hồi","CQT chấp nhận","Điều chỉnh","Chờ nghiệp vụ","Chưa gửi","Dữ liệu cũ"};
+        if(api)choices=[..choices,"Thiếu PDF","Đủ XML và PDF"];
+        FilterBox.ItemsSource=choices.Select((name,k)=>$"{name} ({a?.Items.Count(i=>Accept(i,k))??0})").ToArray();
+        FilterBox.SelectedIndex=old<0||old>=choices.Length?0:old;
         changing=false;
         ApplyFilter();
     }
@@ -219,20 +225,22 @@ public partial class MainWindow
         9=>i.Entry.Status=="Đã có",10=>i.Entry.Status=="Đã tải",11=>i.Entry.Ready&&!i.Packed&&i.Zip!="Ngoài phạm vi",
         12=>i.Entry.Status=="Thiếu"&&i.Review,13=>i.Facts.Incomplete,14=>i.Facts.Mismatch,15=>i.Facts.Sent.Value=="CQT từ chối",
         16=>i.Facts.Sent.Value.Contains("Chờ phản hồi"),17=>i.Facts.Sent.Value=="CQT chấp nhận",18=>i.Business=="Điều chỉnh",
-        19=>i.Business!="",20=>i.Facts.Sent.Value=="Chưa gửi",21=>i.Facts.All.Any(f=>f.Stale),_=>true};
+        19=>i.Business!="",20=>i.Facts.Sent.Value=="Chưa gửi",21=>i.Facts.All.Any(f=>f.Stale),22=>!i.HasPdf,23=>i.HasPdf&&i.Entry.Verified,_=>true};
     void UpdateColumns(){
         bool slim=Surface.ActualWidth<1070;
         ColSee.Visibility=V(!web&&!slim);
         ColTotal.Visibility=ColXml.Visibility=ColPacked.Visibility=V(!web);
         ColState.Visibility=V(!web&&!slim);
-        bool viet=report?.Run.Scope.Provider=="VIETTEL";
+        bool api=report?.Run.Scope.Mode=="Api";
+        ColPdf.Visibility=V(api);
+        bool viet=report?.Run.Scope.Provider=="VIETTEL"&&!api;
         bool wide=Surface.ActualWidth>=1540;
         ColNet.Visibility=ColVat.Visibility=V(web&&(!viet||wide));
         ColWebTotal.Visibility=ColWebState.Visibility=V(web);
         ColBoth.Visibility=V(web&&(!viet||Surface.ActualWidth>=1850));
         ColTaxState.Visibility=ColTaxCode.Visibility=ColDeclaredState.Visibility=ColPaperState.Visibility=V(web&&viet);
         ColCustomer.Header=web?"Người mua":"Khách hàng";
-        ColState.Header=report?.Run.Scope.Provider=="VIETTEL"?"Viettel · CQT":"Nguồn · CQT";
+        ColState.Header=api?"API · CQT":report?.Run.Scope.Provider=="VIETTEL"?"Viettel · CQT":"Nguồn · CQT";
         foreach(var (name,c) in extras)c.Visibility=V(web&&selectedExtras.Contains(c)&&(!(name is "Trước thuế" or "Tiền thuế")||viet&&!wide));
         FitColumns();
         foreach(var b in new[]{AuditTab,WebTab}){
@@ -246,7 +254,7 @@ public partial class MainWindow
         if(visible.Length==0||Results.ActualWidth<=1)return;
         int Weight(DataGridColumn c)=>c.SortMemberPath switch {
             "NumberCell"=>14,"Customer"=>web?16:21,"Net"=>12,"Vat"=>11,"WebTotal"=>13,
-            "WebState"=>14,"TaxState"=>13,"TaxCode"=>12,"DeclaredState"=>13,"PaperState"=>13,"Both"=>13,"Total"=>15,"Xml"=>16,"Packed"=>13,"See"=>7,_=>16
+            "WebState"=>14,"TaxState"=>13,"TaxCode"=>12,"DeclaredState"=>13,"PaperState"=>13,"Pdf"=>10,"Both"=>13,"Total"=>15,"Xml"=>16,"Packed"=>13,"See"=>7,_=>16
         };
         double available=Results.ActualWidth-SystemParameters.VerticalScrollBarWidth-4;
         bool more=web&&selectedExtras.Count>0;

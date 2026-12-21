@@ -90,7 +90,16 @@ public partial class MainWindow
         if(item.Entry.Verified&&item.Entry.Ready==false)Note("Tệp đúng khóa, SHA-256 khớp. Chờ xử lý nghiệp vụ trước khi nhập.");
         if(item.Business!="")Line("Chờ nghiệp vụ",item.Business);
         if(s.Provider=="VIETTEL")TaxDetails(item);
-        if(item.Missing||item.Review&&e.Status=="Thiếu")ActionButton(s.Mode=="File"?"Bổ sung tệp XML / ZIP":"Thử tải lại riêng hóa đơn này",()=>Retry(item));
+        if(s.Mode=="Api"){
+            var run=report.Run;
+            Line("PDF",item.HasPdf?"Đã lưu · Khớp SHA-256":"Chưa tải hoặc tệp không còn nguyên vẹn");
+            if(item.HasPdf)ActionButton("Mở PDF",()=>{
+                string path=DB.ApiPdf(run,r.Key)??throw new Stop("PDF đã thay đổi. Tải lại tệp trước khi mở.");
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(path){UseShellExecute=true});
+            });
+            if(!item.HasPdf||item.Missing)ActionButton("Tải phần thiếu trong kỳ",()=>Retry(item));
+        }
+        else if(item.Missing||item.Review&&e.Status=="Thiếu")ActionButton(s.Mode=="File"?"Bổ sung tệp XML / ZIP":"Thử tải lại riêng hóa đơn này",()=>Retry(item));
         Group("Nhận diện hóa đơn");
         Line("Người mua",item.Buyer);Line("MST người mua",Or(item.BuyerTax,e.Preview!=null?"Không có MST mua":"Chưa có thông tin"));
         Line("Đơn vị bán",s.Company);Line("MST người bán",r.Tax);

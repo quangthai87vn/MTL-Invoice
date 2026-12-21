@@ -5,10 +5,37 @@
 Nhánh `codex/collector-c5-viettel` kế thừa C4 tại `5a68d62`. Mã độc lập trong collector/. Mở Desktop trên Windows x64. Không có dịch vụ đồng bộ hoặc chức năng nhập lên máy chủ.
 
 - Core/Workflow.cs tách IPublisher. Misa.cs và Surface.js giữ luồng MISA. Viettel.cs, Viettel.js và ViettelDownload.cs quản lý phiên tạm, nhãn giao diện, kiểm tra đơn vị, phân trang và nhận ZIP. Tác vụ chưa hoàn thành có mã cục bộ, dấu băm địa chỉ cổng, kỳ, mẫu, ký hiệu, khóa, thời điểm và mã yêu cầu nếu nhận diện được. Giữ mã chờ trong batches khi đổi phiên. Không tự nhận tệp chỉ vì nó mới nhất.
-- Core/Intake.cs, Domain.cs, Statements.cs và Reconcile.cs xử lý tệp nguồn, bảng kê tĩnh và tổng so sánh đồng tiền. Store.cs, Packages.cs và quy tắc kiểm tra tính toàn vẹn dùng chung hai nhà cung cấp. Không thêm bảng, cột hoặc migration. Scope và Row mở rộng bằng trường JSON có mặc định. SUMMARY và VT_WAIT sử dụng cột selection sẵn có trong batches. Nguồn của SHA lấy từ lượt nhận thành công. Hash lưu một lần theo MST. Xung đột theo khóa được kiểm tra xuyên nhà cung cấp. Không dùng XML của nhà cung cấp khác nếu chưa có lượt nhận phù hợp.
+- Core/Intake.cs, Domain.cs, Statements.cs và Reconcile.cs xử lý tệp nguồn, bảng kê tĩnh và tổng so sánh đồng tiền. Store.cs, Packages.cs và quy tắc kiểm tra tính toàn vẹn dùng chung hai nhà cung cấp. Kho Web và tệp giữ nguyên cấu trúc. Scope và Row mở rộng bằng trường JSON có mặc định. SUMMARY và VT_WAIT sử dụng cột selection sẵn có trong batches. Nguồn của SHA lấy từ lượt nhận thành công. Hash lưu một lần theo MST. Xung đột theo khóa được kiểm tra xuyên nhà cung cấp. Không dùng XML của nhà cung cấp khác nếu chưa có lượt nhận phù hợp.
 - Phiên bản gói giữ định dạng nền của C4 và bổ sung trường JSON tùy chọn. Xem Counts, Comparison, Details[].XmlNumber, Origins, Invoice.Listed. Mỗi mục Comparison tách theo trường và đồng tiền, ghi số cặp thực sự so được và số cặp khác nhau. Không cộng chéo ngoại tệ. Không coi số lượng khớp là xác thực chữ ký.
 - `./build.ps1` chạy cả hai bộ thử trước khi phát hành. Để thử riêng C5, chạy `dotnet run --project Checks -c Release -- c5 C:\Temp\MTL-Mau-C5` với thư mục đầu ra mới. Checks/viettel.html là mô phỏng loopback chặn mạng ngoài. Bài thử chỉ dùng dữ liệu giả. Đừng dùng đầu ra trùng thư mục dữ liệu có thật. Có thể kiểm tra độc lập các tệp giả bằng `python Checks/verify_samples.py C:\Temp\MTL-Mau-C5` (Python 3.10+, chỉ dùng cho bộ mẫu đi kèm).
-- Khi Viettel đổi Web, kiểm tra lại nhãn và quyền trên tài khoản doanh nghiệp với người dùng, cập nhật trang mô phỏng và bổ sung ca thử trước khi mở rộng nhận diện. Không sử dụng API ẩn. Chỉ xem xét bộ kết nối API mới khi Viettel xác nhận bằng tài liệu và quyền theo từng MST cho cả việc liệt kê theo kỳ và tải nguyên bản XML. Không đăng ký dịch vụ trong C5.
+- Khi Viettel đổi Web, kiểm tra lại nhãn và quyền trên tài khoản doanh nghiệp với người dùng, cập nhật trang mô phỏng và bổ sung ca thử trước khi mở rộng nhận diện. Không sử dụng API ẩn.
+
+## Thu thập API Viettel r4
+
+Chọn **Công ty · API Viettel** trên thanh trên cùng. [Hướng dẫn thêm công ty và mở kho](C5.md#công-ty-và-thu-thập-api-viettel-r4). Mỗi MST sử dụng thư mục riêng theo lựa chọn của người dùng. Hai bảng api_runs và api_files chỉ được tạo trong kho API. Kiểm tra mã băm trước khi dùng lại tệp. Hồ sơ riêng dùng DPAPI CurrentUser nếu chọn ghi nhớ. Không lưu token. Dùng bảng đối chiếu, gói XML, lịch sử, CSV và Excel hiện có.
+
+## Kiểm tra API Viettel S-Invoice
+
+**Thu thập mới → Viettel S-Invoice → Kiểm tra API Viettel** mở một hộp thoại thử riêng. Kế toán nhập tài khoản S-Invoice của mình, chọn khoảng ngày rồi bấm **Kiểm tra và tải thử**. Xem [hướng dẫn kiểm tra bằng tài khoản thật](C5.md#thử-api-viettel-s-invoice). Phương thức chính vẫn là Playwright hoặc tệp trên máy. Phiên thử không đọc hoặc sửa hồ sơ, kho XML, lịch sử và phiên trình duyệt.
+
+- `Core/ViettelApiClient.cs` mở một phiên HTTPS riêng, không nhận URL từ biểu mẫu, không chuyển hướng, không dùng cookie của Web. Chỉ POST đăng nhập, truy vấn danh sách và tải bản thể hiện trên `api-vinvoice.viettel.vn`. Gửi Content-Type và Accept dạng application/json, thời gian chờ 75 giây mỗi yêu cầu. Không tự thử lại.
+- `Core/ViettelApiSample.cs` kiểm tra MST trên mọi trang đã nhận trước khi hiển thị người mua. Tra từng tháng từ mới đến cũ, lấy 20 dòng mỗi trang đến hết tổng API. Khi không có tổng, tra đến trang ngắn hoặc trống. Dừng nếu tổng thay đổi hoặc chồng lặp khóa giữa các trang. Giữ nguyên mã mẫu API và số đầy đủ khi tải. Tách ngày phát hành và ngày lập XML. Loại khóa thiếu, bản lặp, nhóm xung đột và hóa đơn có trạng thái tường minh khác 1. Không suy diễn số tiền hoặc tiền tệ.
+- `Core/ViettelApiFiles.cs` kiểm tra nội dung trong bộ nhớ và ghi tệp theo khóa an toàn. Giới hạn phản hồi đăng nhập 128 KiB, danh sách 2 MiB, mỗi phản hồi tệp 44 MiB, tệp đã giải mã 32 MiB. ZIP tối đa 200 mục, tổng giải nén 32 MiB, mỗi mục tối đa 16 MiB. Kiểm tra cấu trúc PDF và liên kết với yêu cầu tải. Không xác thực nội dung PDF hoặc chữ ký số.
+- `Core/ViettelApiProbe.cs` đăng nhập một lần, tra hết các trang theo bộ lọc và tải những tệp cần thiết, mỗi khóa một ZIP và một PDF. Hộp thoại không gọi IPublisher hoặc mở kho. Khi lỗi, chỉ hiển thị thông báo đã lọc. Mật khẩu chỉ nhập bằng PasswordBox.
+- Bản API r4 đối chiếu với *Tài liệu mô tả Webservice Hóa đơn điện tử Viettel v2.55* ngày 10/11/2026. Mục 5.5 dùng cookie access_token. Mục 7.1 quy định tiêu đề JSON. Mục 7.7 dùng startDate và endDate theo ngày lập, yyyy-MM-dd, pageNum 1 theo ví dụ, templateCode null. Có thể chọn invoiceType từ 1 đến 6. Mặc định bỏ qua tham số adjustmentType để dùng nhóm gốc 1, các giá trị khác được gửi dạng chuỗi. Mục 7.3 tải đúng supplierTaxCode, invoiceNo, templateCode và fileType ZIP hoặc PDF. Giới hạn ba tháng đi kèm cặp ngày tùy chọn của mục 7.3. Chia tháng tại mục 7.7 là lựa chọn của Collector để thử từng khoảng nhỏ. Không dùng getInvoicesAll hoặc gửi thao tác thay đổi chứng từ.
+
+### Kiểm thử ngoại tuyến
+
+Tại thư mục `collector`, chạy trên Windows x64 với PowerShell 7, .NET 10 và Edge hoặc Chromium.
+
+~~~powershell
+dotnet restore Checks --locked-mode
+dotnet run --project Checks -c Release --no-restore -- viettel-api (Join-Path $env:TEMP ([guid]::NewGuid().ToString('N')))
+dotnet run --project Checks -c Release --no-restore -- mst (Join-Path $env:TEMP ([guid]::NewGuid().ToString('N')))
+./build.ps1
+~~~
+
+Bộ thử dùng HttpMessageHandler giả, hồ sơ tạm và trang Web mô phỏng. Không cần nhập thông tin xác thực. Kiểm tra cùng phiên Web trước và sau lượt API thành công, lỗi và hủy. Báo cáo `tests-viettel-api.log` và ảnh `Kiem-thu-WPF/viettel-api.png` nằm trong thư mục build, ngoài gói ứng dụng.
 
 ## Nền tảng C1–C4
 

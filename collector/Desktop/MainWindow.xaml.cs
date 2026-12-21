@@ -79,8 +79,43 @@ public partial class MainWindow : Window
             foreach(int i in new[]{1,2,3,4,0}){Nav.SelectedIndex=i;UpdateLayout();}
             var old=JsonSerializer.Deserialize<Scope>("""{"Company":"Công ty mô phỏng","Tax":"0000000001-001","From":"2026-05-01","To":"2026-05-31","Series":""}""")!;
             if(old.Provider!="MISA"||old.Mode!="Web")throw new Exception();
+            await TestApiCompanies(old);
             Remember(old);
-            ProviderBox.SelectedIndex=1;ModeBox.SelectedIndex=1;FormBox.Text="1";
+            if(ApiButton.Visibility!=Visibility.Collapsed||ModeBox.SelectedIndex!=0||ModeBox.Items.Count!=2)throw new Exception("MISA modes");
+            ProviderBox.SelectedIndex=1;
+            if(ApiButton.Visibility!=Visibility.Visible||ModeBox.SelectedIndex!=0)throw new Exception("Viettel API entry");
+            var api=new ViettelApiDialog(old.Company,old.Tax,From.SelectedDate,To.SelectedDate){Owner=this,ShowActivated=false,ShowInTaskbar=false,Opacity=0};
+            api.Show();api.UpdateLayout();
+            if(api.LoginName.Text!=old.Tax||api.StartDay.SelectedDate!=From.SelectedDate||api.EndDay.SelectedDate!=To.SelectedDate||
+                api.FolderButton.IsEnabled||!api.RunButton.IsEnabled||api.Secret.SecurePassword.Length!=0)throw new Exception("API form");
+            // Exercise the result grid with synthetic data only, without ever submitting the form.
+            if(api.InvoiceType.SelectedValue as string!="0"||api.Adjustment.SelectedValue as string!="1")throw new Exception("API filters");
+            api.InvoiceType.SelectedIndex=1;
+            api.Adjustment.SelectedIndex=5;
+            if(api.InvoiceType.SelectedValue as string!="1"||api.Adjustment.SelectedValue as string!="11")throw new Exception("API filter codes");
+            api.Adjustment.SelectedIndex=0;
+            var previousPeriod=(From.SelectedDate,To.SelectedDate);
+            api.EndDay.SelectedDate=new DateTime(2026,12,18);
+            api.OneDayButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+            if(api.StartDay.SelectedDate!=api.EndDay.SelectedDate||previousPeriod!=(From.SelectedDate,To.SelectedDate)||api.EndDay.SelectedDate!=new DateTime(2026,12,18))
+                throw new Exception("API day picker");
+            api.Display(new ApiProbeResult("Đã xác thực · getInvoices · HTTP 400",home,null,null,0,"",[],0,true,true));
+            if(!api.Empty.Text.Contains("Chưa nhận được danh sách")||!api.Status.Text.Contains("HTTP 400"))throw new Exception("API list error");
+            api.StartDay.SelectedDate=api.EndDay.SelectedDate=new DateTime(2026,5,12);
+            var apiRows=Enumerable.Range(1,20).Select(i=>new ApiProbeRow($"C26TAA{i:D8}","1/001","12/05/2026",
+                "Khách hàng mô phỏng","0000000003","108.000 VND","Mở XML",i<=2?"Lỗi":"Mở PDF",
+                i<=2?"PDF · Dữ liệu thử không hợp lệ":"","test.xml",i<=2?null:"test.pdf")).ToArray();
+            api.Display(new ApiProbeResult("Đã kiểm tra xong. Xem lý do tại các dòng thiếu tệp.",home,20,20,0,"",apiRows,40,true,false));
+            api.UpdateLayout();
+            if(api.Results.Items.Count!=20||!api.Summary.Text.Contains("18/20")||!api.Summary.Text.Contains("2 thiếu PDF"))throw new Exception("API results");
+            var content=(FrameworkElement)api.Content;
+            var shot=new RenderTargetBitmap((int)content.ActualWidth,(int)content.ActualHeight,96,96,PixelFormats.Pbgra32);
+            shot.Render(content);
+            var encoder=new PngBitmapEncoder();encoder.Frames.Add(BitmapFrame.Create(shot));
+            using(var stream=File.Create(Path.Combine(home,"viettel-api.png")))encoder.Save(stream);
+            api.Close();
+            ModeBox.SelectedIndex=1;FormBox.Text="1";
+            if(ApiButton.Visibility!=Visibility.Visible)throw new Exception("Viettel file mode");
             var scope=ReadScope();
             Remember(scope);
             ProviderBox.SelectedIndex=0;
@@ -179,12 +214,12 @@ public partial class MainWindow : Window
         Runs.ItemsSource=runs.Select(x=>new PastRow(x.Id,Time(x.Started),x.Scope,x.State,stats.GetValueOrDefault(x.Id))).ToArray();
         Exports.ItemsSource=runs.SelectMany(r=>DB.Bundles(r.Id).Select(b=>new PackageRow(r.Id,b,Time(b.Time),r.Scope.Provider+" · "+r.Scope.Tax,b.State,b.Count,b.Folder,b.Count==0?"Chưa có gói":"Chưa xác nhận"))).ToArray();
         var candidate=runs.FirstOrDefault(x=>x.Id==current);
-        if(candidate==null||candidate.Scope.Tax!=Tax.Text.Trim()||candidate.Scope.Provider!=Vendor)
-            candidate=runs.FirstOrDefault(x=>x.Scope.Tax==Tax.Text.Trim()&&x.Scope.Provider==Vendor);
+        if(candidate==null||!IsActiveRun(candidate))
+            candidate=runs.FirstOrDefault(IsActiveRun);
         current=candidate?.Id;
         if(selectedBundle!=null&&DB.Bundles(current??"").All(b=>b.Folder!=selectedBundle.Folder))selectedBundle=null;
         var a=candidate==null?null:await Task.Run(()=>DB.AuditRun(candidate,selectedBundle));
-        var symbol=Series.Text;Series.ItemsSource=new[]{"Tất cả"}.Concat(a?.Items.Select(x=>x.Row.Series).Distinct()??[]).ToList();Series.Text=symbol;
+        if(apiCompany==null){var symbol=Series.Text;Series.ItemsSource=new[]{"Tất cả"}.Concat(a?.Items.Select(x=>x.Row.Series).Distinct()??[]).ToList();Series.Text=symbol;}
         ShowReport(a);
     }
     async void LoadData(){
@@ -195,6 +230,7 @@ public partial class MainWindow : Window
     }
     void Navigate(object sender,SelectionChangedEventArgs e){
         int i=Nav.SelectedIndex;if(i<0||Setup==null)return;
+        if(i==4)LeaveApi();
         TitleText.Text=i switch {2=>"Gói nhập XML",3=>"Lịch sử thu thập",4=>"Hồ sơ và cấu hình",_=>"Thu thập hóa đơn bán ra"};
         bool board=i is 0 or 1;
         Stats.Visibility=TablePanel.Visibility=ViewXml.Visibility=ViewPackage.Visibility=V(board);
@@ -205,6 +241,7 @@ public partial class MainWindow : Window
         if(!vm.Busy){vm.Message="";vm.Notify();}
     }
     void NewClick(object sender,RoutedEventArgs e){
+        if(apiCompany!=null){OpenApiCompany(sender,e);return;}
         Nav.SelectedIndex=4;Setup.ScrollToHome();TitleText.Text="Thu thập mới";
         ProviderBox.Focus();
     }
@@ -225,12 +262,12 @@ public partial class MainWindow : Window
     }
     void CheckBundle(object sender,RoutedEventArgs e)=>Safe(()=>{
         if(Exports.SelectedItem is not PackageRow row)throw new Stop("Chọn gói để đối chiếu.");
-        var r=DB.Get(row.Id);ClearStatement();SelectScope(r.Scope);current=r.Id;selectedBundle=row.Bundle;
+        var r=DB.Get(row.Id);if(apiCompany==null){ClearStatement();SelectScope(r.Scope);}current=r.Id;selectedBundle=row.Bundle;
         Nav.SelectedIndex=0;LoadData();
     });
     void PickRun(object sender,RoutedEventArgs e)=>Safe(()=>{
         if(Runs.SelectedItem is not PastRow past)throw new Stop("Chọn một lần thu thập.");
-        ClearStatement();SelectScope(past.Scope);current=past.Id;selectedBundle=null;Nav.SelectedIndex=0;LoadData();
+        if(apiCompany==null){ClearStatement();SelectScope(past.Scope);}current=past.Id;selectedBundle=null;Nav.SelectedIndex=0;LoadData();
         vm.Message="Đã mở lần "+past.Time+(LocalFiles?". Chọn Bổ sung XML / ZIP hoặc chuyển sang Đăng nhập Web.":". Tiếp tục sẽ lập lại danh sách và đối chiếu từng khóa.");
     });
     static void Explore(string path){
@@ -264,7 +301,7 @@ public partial class MainWindow : Window
         catch(Exception ex){vm.Message=paused?"Đã tạm dừng. Nhấn Tiếp tục để kiểm tra lại danh sách.":Workflow.Message(ex);}
         finally{
             cancel=null;running=false;
-            try{if(latest && store!=null)current=DB.History().FirstOrDefault(x=>x.Scope.Tax==Tax.Text.Trim()&&x.Scope.Provider==Vendor)?.Id;if(latest)selectedBundle=null;await LoadAsync();}
+            try{if(latest && store!=null)current=DB.History().FirstOrDefault(IsActiveRun)?.Id;if(latest)selectedBundle=null;await LoadAsync();}
             catch(Exception ex){ShowReport(null);vm.Message=Workflow.Message(ex);}
             vm.Busy=false;vm.Notify();if(closing)Close();
         }
@@ -296,9 +333,10 @@ public partial class MainWindow : Window
         paused=sender==Pause;cancel?.Cancel();vm.Message="Đang dừng ở bước an toàn…";vm.Notify();
     }
     void Start(object sender,RoutedEventArgs e)=>Collect(false);
-    void Resume(object sender,RoutedEventArgs e)=>Collect(true);
+    void Resume(object sender,RoutedEventArgs e){if(apiCompany!=null)OpenApiCompany(sender,e);else Collect(true);}
     void Retry(CheckedRow item){
         if(report==null)return;
+        if(apiCompany!=null){OpenApiCompany(this,new());return;}
         SelectScope(report.Run.Scope);
         if(LocalFiles){ImportFiles(this,new());return;}
         Collect(true,item.Row.Key);
@@ -373,6 +411,7 @@ public partial class MainWindow : Window
     async void OnClosing(object? sender,CancelEventArgs e){
         if(allowClose)return;
         if(vm.Busy){closing=true;cancel?.Cancel();e.Cancel=true;return;}
+        webStore?.Dispose();webStore=null;
         if(browser!=null){
             e.Cancel=true;allowClose=true;IsEnabled=false;await Task.Yield();
             await browser.DisposeAsync();store?.Dispose();Close();

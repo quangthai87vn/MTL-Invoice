@@ -1,0 +1,396 @@
+using System.Net;
+using System.Security;
+using System.Text;
+using System.Text.Json;
+using Collector;
+
+partial class Program
+{
+    const string PasswordMarker="TEST-NOT-REAL-PASSWORD-83",TokenMarker="TEST-NOT-REAL-TOKEN-49";
+    static byte[] ProbePdf(){
+        var text=new StringBuilder("%PDF-1.4\n");
+        var offsets=new List<int>();
+        foreach(string obj in new[]{"<< /Type /Catalog /Pages 2 0 R >>","<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>"}){
+            offsets.Add(text.Length);
+            text.Append($"{offsets.Count} 0 obj\n{obj}\nendobj\n");
+        }
+        int offset=text.Length;
+        text.Append("xref\n0 4\n0000000000 65535 f \n");
+        foreach(int n in offsets)text.Append($"{n:D10} 00000 n \n");
+        text.Append($"trailer\n<< /Root 1 0 R /Size 4 >>\nstartxref\n{offset}\n%%EOF\n");
+        return Encoding.ASCII.GetBytes(text.ToString());
+    }
+    static Dictionary<string,object?> SampleItem(int n)=>new(){
+        ["supplierTaxCode"]=Tax,["templateCode"]="1/001",["invoiceNo"]="1C26TAA"+R(n).Number,
+        ["invoiceSeri"]="C26TAA",["invoiceNumber"]=R(n).Number,["buyerName"]="Người mua giả lập",["buyerTaxCode"]="0000000003",
+        ["issueDate"]=new DateTimeOffset(2026,5,12,20,0,0,TimeSpan.Zero).ToUnixTimeMilliseconds(),["total"]=108m,["currency"]="VND"
+    };
+    sealed class FakeViettel(int count,string scenario,CancellationTokenSource cancel):HttpMessageHandler
+    {
+        public int Calls,Login,List,XmlCount,PdfCount;
+        public bool Closed;
+        public string? Failed;
+        protected override void Dispose(bool disposing){Closed=true;base.Dispose(disposing);}
+        static HttpResponseMessage Reply(object obj,int code=200)=>new((HttpStatusCode)code){
+            Content=new ByteArrayContent(JsonSerializer.SerializeToUtf8Bytes(obj))
+        };
+        void Require(bool ok,string why){if(!ok){Failed=why;throw new Exception(why);}}
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken ct){
+            ct.ThrowIfCancellationRequested();
+            const string server="https://api-vinvoice.viettel.vn";
+            const string api=server+"/services/einvoiceapplication/api/InvoiceAPI/InvoiceUtilsWS/";
+            Require(request.Method==HttpMethod.Post&&request.Content?.Headers.ContentType?.MediaType=="application/json","method");
+            Require(request.Headers.Accept.Single().MediaType=="application/json","Accept JSON v2.55");
+            var uri=request.RequestUri!.AbsoluteUri;
+            using var body=JsonDocument.Parse(await request.Content!.ReadAsByteArrayAsync(ct));
+            var obj=body.RootElement;
+            var names=obj.EnumerateObject().Select(p=>p.Name).Order().ToArray();
+            var cookie=request.Headers.TryGetValues("Cookie",out var values)?string.Join("",values):"";
+            Calls++;
+            if(Calls==1){
+                Login++;
+                Require(uri==server+"/auth/login"&&cookie==""&&names.SequenceEqual(new[]{"password","username"})&&
+                    obj.GetProperty("username").GetString()=="sim-user"&&obj.GetProperty("password").GetString()==PasswordMarker,"login");
+                if(scenario=="timeout")throw new TaskCanceledException();
+                if(scenario=="network")throw new HttpRequestException(PasswordMarker);
+                if(scenario=="200error")return Reply(new{errorCode="DENIED",description=PasswordMarker,access_token=TokenMarker});
+                if(scenario=="otp")return Reply(new{otpRequired=true,access_token=TokenMarker});
+                if(scenario=="badtoken")return Reply(new{access_token="x; other=1"});
+                if(scenario=="notoken")return Reply(new{success=true});
+                if(scenario=="limited"){
+                    var response=Reply(new{},429);response.Headers.RetryAfter=new(TimeSpan.FromSeconds(90));return response;
+                }
+                if(scenario=="redirect"){
+                    var response=Reply(new{},302);response.Headers.Location=new Uri("https://example.invalid");return response;
+                }
+                if(scenario=="stream")return new(HttpStatusCode.OK){Content=new StreamContent(new MemoryStream(new byte[150000]))};
+                if(scenario=="chunked")return new(HttpStatusCode.OK){Content=new UnknownLength()};
+                if(int.TryParse(scenario,out int code))return Reply(new{error=PasswordMarker},code);
+                return Reply(new{access_token=TokenMarker});
+            }
+            Require(cookie=="access_token="+TokenMarker&&!request.Headers.Contains("Authorization"),"cookie");
+            if(uri==api+"getInvoices/"+Tax){
+                List++;
+                var expected=new List<string>{"endDate","pageNum","rowPerPage","startDate","templateCode"};
+                if(scenario=="filters"){
+                    expected.AddRange(["invoiceType","adjustmentType"]);
+                    Require(obj.GetProperty("invoiceType").GetString()=="1"&&obj.GetProperty("adjustmentType").GetString()=="11","filter strings");
+                }
+                bool multi=scenario.StartsWith("range");
+                var month=multi?13-List:5;
+                var start=multi?$"2026-{month:D2}-01":scenario=="oneDay"?"2026-12-18":"2026-05-01";
+                var end=multi?(List==1?"2026-12-19":$"2026-{month:D2}-{DateTime.DaysInMonth(2026,month):D2}"):
+                    scenario=="oneDay"?"2026-12-18":"2026-05-31";
+                int page=obj.GetProperty("pageNum").GetInt32();
+                Require(Calls==List+1&&names.SequenceEqual(expected.Order())&&obj.GetProperty("templateCode").ValueKind==JsonValueKind.Null&&
+                    obj.GetProperty("startDate").GetString()==start&&obj.GetProperty("endDate").GetString()==end&&
+                    obj.GetProperty("rowPerPage").GetInt32()==20&&page==(multi?1:List),"list payload");
+                if(scenario=="rangeEmpty"||multi&&List>2)return Reply(new{errorCode=(string?)null,totalRow=0,invoices=(object?)null});
+                if(multi&&scenario!="range400"){
+
+                    if(List==2&&scenario=="rangeStop")return Reply(new{message="START_DATE_INVALID",data=TokenMarker},400);
+                    if(List==2&&scenario=="rangeCancel"){cancel.Cancel();ct.ThrowIfCancellationRequested();}
+                    var batch=Enumerable.Range(List==1?1:8,List==1?7:13).Select(SampleItem).ToArray();
+                    foreach(var item in batch)item["issueDate"]=$"2026-{month:D2}-12";
+                    if(List==2&&scenario=="rangeForeign")batch[^1]["supplierTaxCode"]="0000000099";
+                    if(List==2&&scenario=="rangeRepeat"){
+                        batch[0]=SampleItem(1);batch[0]["issueDate"]="2026-12-12";
+                        batch[1]=SampleItem(2);batch[1]["total"]=999;
+                    }
+                    return Reply(new{errorCode=(string?)null,totalRow=List==1?7:13,invoices=batch});
+                }
+                switch(scenario){
+                    case "range400":return Reply(new{code=400,message="BAD_REQUEST",data="Khoảng thời gian không hợp lệ "+TokenMarker},400);
+                    case "data400":return Reply(new{code=400,message="BAD_REQUEST",data="Không có quyền tra cứu "+TokenMarker},400);
+                    case "json400":return Reply(new{code=400,message="JSON_PARSE_ERROR",data=PasswordMarker},400);
+                    case "bom400":return new(HttpStatusCode.BadRequest){Content=new ByteArrayContent([0xef,0xbb,0xbf,..JsonSerializer.SerializeToUtf8Bytes(new{message="START_DATE_INVALID",data=PasswordMarker})])};
+                    case "token400":return Reply(new{error="invalid_token",error_description="Access token expired "+TokenMarker},400);
+                    case "envelope200":return Reply(new{code=400,errorCode=(string?)null,message="FROM_BIGGER_DAY_TO_DAY",data=TokenMarker,invoices=new[]{SampleItem(1)}});
+                    case "field400":return Reply(new{fieldErrors=new[]{new{field="invoiceType",rejectedValue=TokenMarker,message=PasswordMarker}}},400);
+                    case "ip400":return Reply(new{description="IP address not allowed "+TokenMarker},400);
+                    case "access400":return Reply(new{description="Không có quyền tra cứu "+PasswordMarker},400);
+                    case "other400":return Reply(new{errorCode=TokenMarker,message=PasswordMarker,invoices=new[]{SampleItem(1)}},400);
+                    case "html400":return new(HttpStatusCode.BadRequest){Content=new StringContent("<html>"+TokenMarker+" startDate</html>",Encoding.UTF8,"text/html")};
+                    case "invalid400":return new(HttpStatusCode.BadRequest){Content=new StringContent("{invalid " + PasswordMarker)};
+                    case "large400":return new(HttpStatusCode.BadRequest){Content=new UnknownLength()};
+                    case "empty400":return new(HttpStatusCode.BadRequest);
+                    case "field422":return Reply(new{errors=new{pageNum=new[]{PasswordMarker}}},422);
+                    case "date200":return Reply(new{errorCode="BAD_REQUEST",description="endDate "+TokenMarker});
+                    case "oneDay":var item=SampleItem(1);item["issueDate"]="2026-12-18";
+                        return Reply(new{errorCode=(string?)null,invoices=new[]{item},totalRow=1});
+                }
+                if(scenario=="listError")return Reply(new{errorCode="401",description=TokenMarker});
+                if(scenario=="malformed")return Reply(new{errorCode=(string?)null,totalRow=3});
+                var items=Enumerable.Range(1,count).Select(SampleItem).ToList();
+                switch(scenario){
+                    case "shortNo":items[0]["invoiceNo"]="C26TAA1";items[0]["state"]=1;break;
+                    case "issuedLater":items[0]["issueDate"]="2026-06-01";break;
+                    case "unavailable":items[0]["state"]=0;items[1]["state"]=1;break;
+                    case "duplicate":items.Add(SampleItem(1));break;
+                    case "conflict":items.Add(SampleItem(1));items.Last()["total"]=109;break;
+                    case "missing":items[0].Remove("supplierTaxCode");items[1].Remove("templateCode");items[2].Remove("invoiceNo");break;
+                    case "foreign":items.Last()["supplierTaxCode"]="0000000001";break;
+                    case "sparse":foreach(string k in new[]{"invoiceNumber","invoiceSeri","issueDate","buyerName","buyerTaxCode","currency","total"})items[0].Remove(k);break;
+                }
+                var part=items.Skip(scenario=="repeatPage"?0:(page-1)*20).Take(20).ToArray();
+                if(scenario=="noTotal")return Reply(new{errorCode=(string?)null,invoices=part});
+                if(scenario=="truncated"&&page==2)part=[];
+                return Reply(new{errorCode=(string?)null,description=(string?)null,totalRow=items.Count+(page==2&&scenario=="unstable"?1:0),invoices=part});
+            }
+            Require(uri==api+"getInvoiceRepresentationFile"&&names.SequenceEqual(new[]{"fileType","invoiceNo","supplierTaxCode","templateCode"})&&
+                obj.GetProperty("supplierTaxCode").GetString()==Tax&&obj.GetProperty("templateCode").GetString()=="1/001","file payload");
+            var no=obj.GetProperty("invoiceNo").GetString()!;
+            int n=scenario=="shortNo"?1:int.Parse(no[7..]);
+            Require(no==(scenario=="shortNo"?"C26TAA1":"1C26TAA"+R(n).Number)&&n<=count,"raw invoiceNo");
+            var xmlRow=scenario switch{
+                "oneDay"=>R(n) with{Date=new(2026,12,18)},
+                "outside" when n==1=>R(n) with{Date=new(2026,4,30)},
+                _ when scenario.StartsWith("range")=>R(n) with{Date=new(2026,n<=7?12:11,12)},
+                _=>R(n)
+            };
+            bool pdf=obj.GetProperty("fileType").GetString()=="PDF";
+            if(pdf)PdfCount++;else XmlCount++;
+            Require(pdf||obj.GetProperty("fileType").GetString()=="ZIP","file type");
+            if(scenario=="ok")Require(n==XmlCount&&pdf==(PdfCount==XmlCount),"order");
+            if(scenario=="expired")return Reply(new{errorCode="INVALID_TOKEN",description=TokenMarker});
+            if(scenario=="cancel"&&pdf){cancel.Cancel();ct.ThrowIfCancellationRequested();}
+            if(scenario=="partial"&&pdf&&n<=2)return Reply(new{errorCode="NOT_FOUND",description=PasswordMarker});
+            if(scenario=="base64"&&!pdf)return Reply(new{errorCode=(string?)null,fileToBytes="%%BAD"});
+            if(scenario=="wrongpdf"&&pdf)return Reply(new{errorCode=(string?)null,invoiceNo="1C26TAA99",fileToBytes=ProbePdf()});
+            byte[] data=pdf?scenario=="fakepdf"?"%PDF-1.7\n<html>login</html>%%EOF"u8.ToArray():ProbePdf():scenario switch{
+                "wrongtax"=>Zip(("x.xml",Xml(R(n) with{Tax="0000000002"}))),
+                "wrongkey"=>Zip(("x.xml",Xml(R(n+1)))),
+                "twoversions"=>Zip(("a.xml",Xml(R(n))),("b.xml",Xml(R(n),net:88))),
+                "traversal"=>Zip(("../x.xml",Xml(R(n)))),
+                "nested"=>Zip(("file.xml",Zip(("x.xml",Xml(R(n)))))),
+                "dtd"=>Zip(("x.xml","<!DOCTYPE x [<!ENTITY x 't'>]><x/>"u8.ToArray())),
+                _=>Zip(("display.xsl","mock"u8.ToArray()),("logo.png",[0,1,2]),("data/x.xml",Xml(xmlRow)))
+            };
+            return Reply(new{errorCode=(string?)null,description=(string?)null,fileName="../../elsewhere",url="https://example.invalid",
+                fileToBytes=scenario=="array"?(object)data.Select(x=>(int)x).ToArray():Convert.ToBase64String(data)});
+        }
+    }
+
+    sealed class UnknownLength:HttpContent
+    {
+        protected override bool TryComputeLength(out long length){length=0;return false;}
+        protected override Task SerializeToStreamAsync(Stream stream,TransportContext? context)=>stream.WriteAsync(new byte[160000],0,160000);
+        protected override Task<Stream> CreateContentReadStreamAsync(CancellationToken ct)=>Task.FromResult<Stream>(new MemoryStream(new byte[160000]));
+    }
+    sealed class Updates: IProgress<ApiProbeResult>
+    {
+        public List<ApiProbeResult> All {get;}=[];
+        public void Report(ApiProbeResult x)=>All.Add(x);
+    }
+
+    static async Task ArchiveChecks(string root){
+        var company=new ApiCompany("Demo A",Tax,"sim-user",root);
+        var other=company with {Name="Demo B",Tax="0000000002"};
+        company.Prepare();
+        try{using var wrong=new Store(company.Parent);throw new Exception("API folder used as Web");}catch(Stop){}
+        using var db=company.Open();
+        using var db2=other.Open();
+        Check(db.Root!=db2.Root&&db.Root==company.Root,"separate stores");
+        async Task<ApiProbeResult> Load(string scenario="cached",bool refresh=false){
+            using var cancel=new CancellationTokenSource();
+            var fake=new FakeViettel(56,scenario,cancel);
+            var probe=new ViettelApiProbe(Tax,root,fake);
+            using var secret=new SecureString();
+            foreach(char c in PasswordMarker)secret.AppendChar(c);
+            var result=await probe.CollectAsync(company,db,secret,S.From,S.To,new(),refresh,null,cancel.Token);
+            Check(fake.Failed==null&&fake.Closed,"archive request "+fake.Failed);
+            return result;
+        }
+        var first=await Load("ok");
+        Check(first is {Stopped:false,Pairs:56,Attempts:112}&&first.Rows.All(r=>r.XmlPath!.StartsWith(db.Root)&&r.PdfPath!.StartsWith(db.Root)),"pairs "+first.Step);
+        var report=db.AuditRun(db.History().First());
+        Check(report.Known&&report.Items.Count==56&&report.Items.All(x=>x.HasPdf)&&report.Verified==56&&report.Packed==56&&report.ZipVerified,
+            $"board {report.Verified} packed {report.Packed} {report.Items.First().Entry.Reason} "+string.Join(" ",report.Errors));
+        Check((await Load()) is {Pairs:56,Attempts:0},"cache reuse");
+        var alt=company with{Folder=Directory.CreateDirectory(Path.Combine(root,"second")).FullName};
+        using(var next=alt.Open()){
+            Check(next.History().Count==0&&db.History().Count==2,"folder isolation");
+            using var cancel=new CancellationTokenSource();
+            using var secret=new SecureString();
+            foreach(char c in PasswordMarker)secret.AppendChar(c);
+            var fake=new FakeViettel(237,"ok",cancel);
+            var result=await new ViettelApiProbe(Tax,root,fake).CollectAsync(alt,next,secret,S.From,S.To,new(),false,null,cancel.Token);
+            Check(result is {Pairs:237,Attempts:474,Stopped:false}&&fake.List==12&&fake.Failed==null,"large API batch "+result.Step);
+            var run=next.History().Single();
+            var folder=next.Full(next.Bundles(run.Id).Single().Folder);
+            Check(Directory.GetFiles(folder,"*.zip").Length==2&&Packages.Verify(folder)==237&&db.History().Count==2,"split API packages");
+            Check(result.Rows.All(x=>x.XmlPath!.StartsWith(alt.Root)&&x.PdfPath!.StartsWith(alt.Root)),"new folder");
+        }
+        using(var reopened=alt.Open()){
+            var history=reopened.History().Single();
+            var restored=reopened.AuditRun(history);
+            Check(restored is {Known:true,Packed:237,ZipVerified:true}&&restored.Items.All(x=>x.HasPdf),"reopen 237");
+            var plan=new SalesSource(restored,restored.Items,[]).Inspect(reopened).Choose();
+            Check(plan.Count==237&&plan.Paid==237*108,"sales from API "+plan.Count+" "+plan.Excluded.FirstOrDefault());
+            string path=plan.Save(reopened,Path.Combine(root,"sales-api.xlsx"));
+            Check(File.Exists(path)&&Cell(Header(path),"E7").Value==Tax,"API sales workbook");
+            Console.WriteLine("PASS API to sales Excel 237 rows, amount, seller");
+            Console.WriteLine("PASS API 237 pairs, 12 pages, 474 files in a new folder, 2 ZIPs, verified after reopening");
+        }
+        File.WriteAllBytes(first.Rows.Last().PdfPath!,[0]);
+        Check(!db.AuditRun(report.Run).Items.Last().HasPdf,"damaged PDF");
+        Check((await Load()) is {Pairs:56,Attempts:1},"repair PDF");
+        Check((await Load("cancel",true)) is {Stopped:true}&&!db.History().First().Complete,"partial run");
+        Check((await Load("partial",true)) is {Missing:2}&&db.AuditRun(db.History().First()).Items.Count(r=>r.HasPdf)==54,"partial PDF report");
+        int runs=db.History().Count;
+        Check((await Load("foreign")) is {Stopped:true,Attempts:0}&&db.History().Count==runs&&db2.History().Count==0,"isolation");
+        Console.WriteLine("PASS archive 56 pairs, board, ZIP, cached rerun, repair PDF, cancellation, partial, two companies");
+    }
+
+    static async Task ProbeChecks(string root){
+        if(Directory.Exists(root)||!Path.IsPathFullyQualified(root))throw new Exception("Use a fresh absolute temporary path.");
+        Directory.CreateDirectory(root);
+        var profile=Path.Combine(root,"profiles.json");
+        File.WriteAllText(profile,"test-profile");
+        using var store=new Store(root);
+        await using var browser=await Sim("direct");
+        await browser.Page.EvaluateAsync("""
+            ()=>{
+                document.querySelector('body > span').innerText='Tổng số: 20';
+                const old=show;
+                show=n=>{ old(n);list.innerHTML=table(Array.from({length:10},(_,i)=>10*n+i+1)); };
+                show(0);
+            }
+            """);
+        var scope=Viet with{Mode="Web"};
+        var web=new Workflow(store,browser);
+        await browser.Guard(scope,true);
+        var before=await web.Collect(scope,new(ListOnly:true),null,default);
+        Check(store.Rows(before.Id).Count==20,"web before API");
+        var marker=Files.Sha(File.ReadAllBytes(profile));
+        var history=store.History().Select(x=>x.Id).ToArray();
+        var page=browser.Page;
+        var url=page.Url;
+        static string Snapshot(string path){
+            using var stream=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete);
+            return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(stream));
+        }
+        var snapshots=Directory.GetFiles(store.Root,"*",SearchOption.AllDirectories)
+            .Where(x=>!x.EndsWith(".lock")&&!x.EndsWith("-shm")).ToDictionary(x=>x,Snapshot);
+
+        async Task<ApiProbeResult> Run(int n,string mode){
+            using var cancel=new CancellationTokenSource();
+            var fake=new FakeViettel(n,mode,cancel);
+            var probe=new ViettelApiProbe(Tax,root,fake);
+            var updates=new Updates();
+            using var secret=new SecureString();
+            foreach(char c in PasswordMarker)secret.AppendChar(c);
+            var (from,to)=mode switch{
+                _ when mode.StartsWith("range")=>(new DateOnly(2026,1,1),new DateOnly(2026,12,19)),
+                "oneDay"=>(new DateOnly(2026,12,18),new DateOnly(2026,12,18)),
+                _=>(S.From,S.To)
+            };
+            var result=await probe.RunAsync("sim-user",secret,from,to,updates,cancel.Token,mode=="filters"?1:0,mode=="filters"?11:1);
+            if(mode.EndsWith("400")||mode is "field422" or "date200" or "envelope200")
+                Check(fake.Calls==2&&fake.List==1&&result is {Stopped:true,Attempts:0,Source:null,Rows.Length:0}
+                    &&!Directory.EnumerateFiles(probe.Folder,"*",SearchOption.AllDirectories).Any(),mode+" list stop");
+            int windows=mode switch{"rangeEmpty" or "rangeOK" or "rangeRepeat"=>12,"rangeForeign" or "rangeStop" or "rangeCancel"=>2,_=>1};
+            if(mode.StartsWith("range"))Check(fake.List==windows,mode+" wrong monthly count "+result.Step);
+            Check(fake.Failed==null&&fake.Closed&&fake.Login==1&&fake.Calls==1+fake.List+fake.XmlCount+fake.PdfCount&&
+                updates.All.Last().Finished&&result.Finished&&result.Folder==probe.Folder,mode+" contract "+fake.Failed);
+            var text=JsonSerializer.Serialize(updates.All);
+            Check(!text.Contains(PasswordMarker)&&!text.Contains(TokenMarker),"redaction "+mode);
+            Check(!Directory.EnumerateFiles(probe.Folder,"*.part",SearchOption.AllDirectories).Any(),"part cleanup");
+            if(mode=="ok"){
+                int size=n;
+                Check(fake.Calls==size*2+1+Math.Max(1,(n+19)/20)&&fake.XmlCount==size&&fake.PdfCount==size&&result.Pairs==size&&result.Source==n&&
+                    result.Skipped==n-size&&!result.Stopped,"counts "+n+" "+result.Step);
+                for(int i=0;i<size;i++){
+                    var r=result.Rows[i];
+                    Check(r.Issued=="13/05/2026"&&r.Reason.Contains("12/05/2026")&&r.Amount=="108 VND","issue and XML dates");
+                    Check(probe.CanOpen(r.XmlPath!)&&probe.CanOpen(r.PdfPath!)&&
+                        File.ReadAllBytes(r.XmlPath!).SequenceEqual(Xml(R(i+1)))&&File.ReadAllBytes(r.PdfPath!).SequenceEqual(ProbePdf())&&
+                        Path.GetFileNameWithoutExtension(r.XmlPath)==Path.GetFileNameWithoutExtension(r.PdfPath),"original files "+i);
+                }
+                Check(!probe.CanOpen(profile)&&probe.CanOpen(probe.Folder),"folder confinement");
+            }
+            if(mode is "wrongtax" or "wrongkey" or "twoversions")Check(fake.PdfCount==0&&result.Pairs==0,"no unsafe pair");
+            return result;
+        }
+        foreach(int n in new[]{20,0,7,26,56}){
+            var r=await Run(n,"ok");
+            if(n==0)Check(r.Step.Contains("Chưa kiểm tra được quyền tải"),"empty period");
+        }
+        foreach(var (name,term) in new[]{("range400","01/12/2026 – 19/12/2026"),("field400","invoiceType"),("ip400","IP"),("access400","quyền tra cứu"),
+            ("data400","quyền tra cứu"),("json400","JSON_PARSE_ERROR"),("bom400","START_DATE_INVALID"),("token400","phiên API"),("envelope200","FROM_BIGGER_DAY_TO_DAY"),
+            ("other400","Chưa xác định"),("html400","Chưa xác định"),("invalid400","Chưa xác định"),("large400","Chưa xác định"),
+            ("empty400","Chưa xác định"),("field422","pageNum"),("date200","endDate")}){
+            var result=await Run(1,name);
+            Check(result.Step.Contains("Đã xác thực · getInvoices")&&result.Step.Contains(term)&&
+                (!name.EndsWith("400")||result.Step.Contains("HTTP 400"))&&
+                (name!="range400"||result.Step.Contains("khoảng ngày"))&&
+                (name!="field422"||result.Step.Contains("HTTP 422")),name+" "+result.Step);
+        }
+        Check(await Run(1,"oneDay") is {Stopped:false,Pairs:1,Attempts:2},"single day request");
+        Check(await Run(1,"filters") is {Pairs:1},"type and adjustment");
+        var shortNo=await Run(1,"shortNo");
+        Check(shortNo is {Pairs:1,Attempts:2}&&shortNo.Rows[0].Number=="C26TAA1","minimal invoiceNo with padded XML number");
+        var periods=ApiSample.Months(new(2023,12,30),new(2024,3,2)).ToArray();
+        Check(periods.Length==4&&periods[0].End==new DateOnly(2024,3,2)&&periods[^1].Start==new DateOnly(2023,12,30)&&
+            periods[1].End==new DateOnly(2024,2,29)&&periods.Zip(periods.Skip(1)).All(p=>p.Second.End.AddDays(1)==p.First.Start),"calendar edges");
+        var range=await Run(20,"rangeOK");
+        Check(range is {Pairs:20,Source:20,Attempts:40,Total:20}&&range.Note.Contains("12 tháng"),"monthly coverage "+range.Step);
+        Check(await Run(0,"rangeEmpty") is {Source:0,Stopped:false,Attempts:0},"12 empty months");
+        Check(await Run(20,"rangeRepeat") is {Source:20,Pairs:17,Skipped:3},"duplicate/conflict across months");
+        foreach(string mode in new[]{"rangeForeign","rangeStop","rangeCancel"})
+            Check(await Run(20,mode) is {Stopped:true,Attempts:0,Rows.Length:0},mode);
+        Check((await Run(20,"rangeStop")).Step.Contains("START_DATE_INVALID"),"second month rejection");
+        Console.WriteLine("PASS v2.55 Accept, date/type/state filters, 353 days split 7+13, 12 empty months, leap day, conflicts, second-month halt, HTTP 400/422/200 redaction, single-day XML + PDF");
+        foreach(var bad in new[]{"truncated","repeatPage","unstable"})
+            Check(await Run(36,bad) is {Stopped:true,Attempts:0,Rows.Length:0},bad);
+        Check(await Run(40,"noTotal") is {Pairs:40,Total:null},"unknown total with empty last page");
+        await ArchiveChecks(root);
+        var partial=await Run(20,"partial");
+        Check(partial is {Pairs:18,Xml:20,Pdf:18,Missing:2}&&partial.Summary.Contains("2 thiếu PDF"),"18/20");
+        Console.WriteLine("PASS API 20, 0, 7, 26, 56 multi-page, short invoiceNo, exact bytes, 18/20 partial, original dates, branch");
+        var outside=await Run(2,"outside");
+        Check(outside is {Pairs:1,Attempts:3}&&outside.Rows[0] is {HasXml:false,HasPdf:false}&&outside.Rows[0].Reason.Contains("ngoài kỳ"),"NLap outside period");
+        Check(await Run(1,"issuedLater") is {Pairs:1},"issued later, NLap in period");
+        Check(await Run(2,"unavailable") is {Pairs:1,Skipped:1,Attempts:2},"state=1 only if supplied");
+        Check(await Run(3,"duplicate") is {Pairs:3,Skipped:1},"duplicate");
+        Check(await Run(3,"conflict") is {Pairs:2,Skipped:2},"conflict");
+        Check(await Run(4,"missing") is {Pairs:1,Skipped:3},"missing");
+        Check(await Run(21,"foreign") is {Stopped:true,Attempts:0,Rows.Length:0},"foreign");
+        Check((await Run(1,"sparse")).Rows[0] is {Amount:"—",Issued:"—",HasXml:true,HasPdf:true},"sparse");
+        Check((await Run(1,"array")).Pairs==1,"array");
+        Console.WriteLine("PASS API duplicate, conflict, sparse fields, same company, branch mismatch after row 20, byte arrays");
+        foreach(var (scenario,term) in new[]{("200error","xác thực"),("otp","bổ sung"),("badtoken","access_token"),("notoken","access_token"),
+            ("401","401"),("403","403"),("limited","90"),("redirect","chuyển hướng"),("500","500"),("network","kết nối"),
+            ("timeout","thời gian"),("listError","Phiên"),("malformed","invoices"),("expired","Phiên"),
+            ("stream","dung lượng"),("chunked","dung lượng"),("wrongtax","MST")}){
+            var r=await Run(1,scenario);
+            Check(r.Stopped&&r.Step.Contains(term)&&r.Pairs==0,scenario+" "+r.Step);
+        }
+        Console.WriteLine("PASS API HTTP 200 error, 401/403/429/500, OTP, redirect, timeout, network, token, body limits, no raw errors");
+        foreach(var mode in new[]{"wrongkey","twoversions","traversal","nested","dtd","fakepdf","base64","wrongpdf"}){
+            var r=await Run(1,mode);
+            Check(r.Pairs==0&&r.Rows[0].Reason.Length>0&&!r.Stopped,mode+" "+r.Step);
+            if(mode is "fakepdf" or "wrongpdf")Check(r.Xml==1&&r.Pdf==0,"only XML");
+            if(mode is "base64" or "traversal" or "nested" or "dtd")Check(r.Xml==0&&r.Pdf==1,"only PDF");
+        }
+        var free=Files.FreeSpace;
+        try{Files.FreeSpace=_=>0;Check((await Run(1,"disk")).Step.Contains("dung lượng"),"space");}
+        finally{Files.FreeSpace=free;}
+        Check(await Run(3,"cancel") is {Stopped:true,Xml:1,Pdf:0,Attempts:2},"cancel between formats");
+        Console.WriteLine("PASS API wrong XML, conflicting versions, ZIP paths/nesting, DTD, Base64, fake PDF, disk full, cancel");
+        Check(marker==Files.Sha(File.ReadAllBytes(profile))&&snapshots.All(x=>Snapshot(x.Key)==x.Value)
+            &&store.History().Select(x=>x.Id).SequenceEqual(history),"profile and store unchanged");
+        foreach(var f in Directory.EnumerateFiles(Path.Combine(root,"ApiTests"),"*",SearchOption.AllDirectories)){
+            var content=Encoding.UTF8.GetString(File.ReadAllBytes(f));
+            Check(!content.Contains(PasswordMarker)&&!content.Contains(TokenMarker)&&Path.GetExtension(f) is ".pdf" or ".xml","no secrets");
+        }
+        Check(browser.Page==page&&page.Url==url&&!page.IsClosed,"same web session");
+        await browser.Guard(scope,true);
+        var after=await web.Collect(scope,new(),null,default);
+        Check(store.Check(after).Count(x=>x.Ready&&x.Status=="Đã tải")==20&&Packages.Verify(Folder(store,after))==20,
+            "Web still downloads all 20 despite overlapping API keys");
+        Check(store.Rows(before.Id).Select(x=>x.Key).SequenceEqual(store.Rows(after.Id).Select(x=>x.Key)),"web after API");
+        Console.WriteLine("PASS API Web 20/20 before/after, independent XML and ZIP, unchanged browser, history, profile, store, no persisted secrets");
+    }
+}

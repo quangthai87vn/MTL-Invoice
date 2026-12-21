@@ -19,6 +19,9 @@ if(!$SkipChecks){
     Invoke-CollectorDotnet restore Checks --locked-mode
     $testbin=Join-Path $release 'checks'
     Invoke-CollectorDotnet build Checks -c Release -o $testbin --no-restore
+    $apiRoot=Join-Path $env:TEMP ("Collector-API-"+[guid]::NewGuid().ToString("N"))
+    & "$testbin/Checks.exe" viettel-api $apiRoot | Tee-Object -FilePath "$release/tests-viettel-api.log"
+    if($LASTEXITCODE -ne 0){throw 'Viettel API simulation failed'}
     & "$testbin/Checks.exe" sample $sample | Tee-Object -FilePath "$release/tests.log"
     if($LASTEXITCODE -ne 0){throw 'Tests failed'}
     $viet=Join-Path $release 'Mau-Viettel'
@@ -50,7 +53,7 @@ if(!$SkipChecks){
     $smoke=Get-ChildItem -LiteralPath $env:TEMP -Directory -Filter 'collector-smoke-*' | Where-Object { $_.CreationTime -ge $before -and (Test-Path -LiteralPath (Join-Path $_.FullName 'layout.txt')) } | Sort-Object CreationTime -Descending | Select-Object -First 1
     if(!$smoke){throw 'Missing smoke result'}
     New-Item -ItemType Directory -Path $screens | Out-Null
-    foreach($name in 'doi-chieu.png','viettel.png','chi-tiet.png','xuat-excel.png','normal-AuditTab.png','normal-WebTab.png','small-AuditTab.png','small-WebTab.png','layout.txt'){
+    foreach($name in 'doi-chieu.png','viettel.png','chi-tiet.png','xuat-excel.png','viettel-api.png','normal-AuditTab.png','normal-WebTab.png','small-AuditTab.png','small-WebTab.png','layout.txt'){
         Copy-Item -LiteralPath (Join-Path $smoke.FullName $name) -Destination $screens
     }
     Write-Output "PASS WPF board modes, layout matrix, paging, filters, details"

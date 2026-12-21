@@ -9,6 +9,7 @@ namespace Collector;
 public record PageProof(int Pass,string Section,int Page,int Raw,int Keys,int Total,string Digest,string Stamp,string Sort,int Unknown=0);
 public sealed record CheckedRow(Entry Entry,int Position,string Result,string Zip,string Part,string Received,string Origin,string Attempts)
 {
+    public bool HasPdf {get;init;}
     public TaxFacts Facts {get;init;}=TaxFacts.Empty;
     public string XmlState=>Entry.Verified?"Đã xác minh":Result;
     public string Business=>TaxFacts.Business(Entry);
@@ -165,10 +166,11 @@ public sealed partial class Store
         }
         var observations=LatestFacts(run.Id);
         var fresh=Docs(run.Scope.Tax).Where(d=>d.First==run.Id).Select(d=>d.Hash).ToHashSet();
+        var byKey=receipts.ToLookup(x=>x.Key);
         var items=entries.Select((e,i)=>{
             string key=e.Row.Key;
             string attempts=string.Join(" · ",batches.Where(b=>b.Keys.Contains(key)).Select(b=>$"#{b.Attempt} {b.State}")
-                .Concat(receipts.Where(r=>r.Key==key).Select(r=>r.Reason)));
+                .Concat(byKey[key].Select(r=>r.Reason)));
             string result=e.Ready?"Đã xác minh":e.Status!="Thiếu"||e.Hash!=""?"Cần kiểm tra":
                 attempts.Contains("Tệp trả riêng không đạt")?"Cần kiểm tra":options.ListOnly?"Chỉ kiểm kê":run.State=="Đang chạy"?"Chờ tải":!run.Complete?
                 (run.Note.Contains("quyền")?"Không có quyền":"Chưa kiểm tra lại"):
@@ -179,6 +181,7 @@ public sealed partial class Store
                 errors.Count>0&&e.Ready?"Gói lỗi":"Chưa vào gói";
             return new CheckedRow(e,i+1,result,zip,part,stamps.GetValueOrDefault(e.Hash,""),
                 e.Hash==""?"":string.Join(", ",Origins(run.Scope.Tax,e.Hash)),attempts){
+                    HasPdf=ApiPdf(run,key)!=null,
                     Facts=TaxFacts.Resolve(run,e,observations.GetValueOrDefault(key),fresh.Contains(e.Hash),Now)
                 };
         }).ToList();
