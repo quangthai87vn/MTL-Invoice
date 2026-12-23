@@ -14,6 +14,7 @@ public partial class MainWindow
     IInputElement? previous;
     void Pane(string title,string sub,CheckedRow? item=null){
         if(!Overlay.IsVisible)previous=Keyboard.FocusedElement;
+        detailView=null;detailItem=null;
         shown=item;
         Shell.IsEnabled=false;Overlay.Visibility=Visibility.Visible;Shell.Effect=new System.Windows.Media.Effects.BlurEffect{Radius=5};Fade(Overlay);
         SheetTitle.Text=title;SheetSub.Text=sub;SheetSub.ToolTip=sub;
@@ -25,7 +26,9 @@ public partial class MainWindow
     }
     void ClosePane(object sender,RoutedEventArgs e){
         Overlay.Visibility=Visibility.Collapsed;Shell.IsEnabled=true;Shell.Effect=null;
-        if(shown!=null){
+        if(detailView is {} view&&detailItem is {} current){
+            view.ReturnTo(current,true);detailItem=null;detailView=null;
+        }else if(shown!=null){
             var row=Results.Items.OfType<DisplayRow>().FirstOrDefault(x=>x.Source.Row.Key==shown.Row.Key);
             if(row!=null){Results.SelectedItem=row;Results.ScrollIntoView(row);Results.Focus();Results.UpdateLayout();
                 (Results.ItemContainerGenerator.ContainerFromItem(row) as DataGridRow)?.Focus();}
@@ -33,6 +36,13 @@ public partial class MainWindow
         shown=null;
     }
     void Step(object sender,RoutedEventArgs e){
+        if(detailView is {} view&&detailItem is {} current){
+            int at=view.VisibleRows.IndexOf(current)+(sender==Next?1:-1);
+            if(at>=0&&at<view.VisibleRows.Count){
+                var row=view.VisibleRows[at];view.ReturnTo(row,false);Detail(view,row);
+            }
+            return;
+        }
         if(shown==null)return;
         int index=filtered.IndexOf(shown)+(sender==Next?1:-1);
         if(index<0||index>=filtered.Count)return;
@@ -105,14 +115,14 @@ public partial class MainWindow
         if(!e.ImportOnly&&item.Entry.Verified&&item.Entry.Ready==false)Note("Tệp đúng khóa, SHA-256 khớp. Chờ xử lý nghiệp vụ trước khi nhập.");
         if(item.Business!="")Line(s.Mode=="Api"?"Nghiệp vụ":"Chờ nghiệp vụ",item.Business);
         if(s.Provider=="VIETTEL")TaxDetails(item);
-        if(s.Mode=="Api"){
+        if(s.Mode=="Api"||item.HasPdf){
             var run=report.Run;
             Line("PDF",item.HasPdf?"Đã lưu · Khớp SHA-256":"Chưa tải hoặc tệp không còn nguyên vẹn");
             if(item.HasPdf)ActionButton("Mở PDF",()=>{
-                string path=DB.ApiPdf(run,r.Key)??throw new Stop("PDF đã thay đổi. Tải lại tệp trước khi mở.");
+                string path=DB.SalePdf(run,e)??throw new Stop("PDF đã thay đổi. Tải lại tệp trước khi mở.");
                 System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(path){UseShellExecute=true});
             });
-            if(item.HasPdf)Line("Đường dẫn PDF",DB.ApiPdf(run,r.Key));
+            if(item.HasPdf)Line("Đường dẫn PDF",DB.SalePdf(run,e));
         }
         else if(item.Missing||item.Review&&e.Status=="Thiếu")ActionButton(s.Mode=="File"?"Bổ sung tệp XML / ZIP":"Thử tải lại riêng hóa đơn này",()=>Retry(item));
         Group("Nhận diện hóa đơn");
@@ -159,6 +169,7 @@ public partial class MainWindow
                 ActionButton("Xem bản "+ver.Short,()=>OpenVersion(item,ver));
             }
         }
+        int tech=Contents.Children.Count;
         Group("Tệp XML và gói nhập");
         Line("Nguồn nhận",item.Origin);Line("Nhận lần đầu",Time(item.Received));Line("Kiểm tra kho",Time(report.CheckedAt));
         Line("SHA-256",e.Hash);Line("Đường dẫn XML",e.Path==""?"":Path.Combine(DB.Root,e.Path));
@@ -166,10 +177,11 @@ public partial class MainWindow
         Line("Gói ZIP",item.Part==""?item.Zip:item.Part);Line("Lần tạo gói",Time(report.Bundle?.Time??""));
         Line("Nhập MTL Invoice","Chưa xác nhận");Line("Nhật ký lượt tải",item.Attempts);
         Note("Kiểm tra cấu trúc và mã băm không xác nhận chữ ký số hay kết quả của cơ quan thuế.");
+        Fold(tech,"Thông tin kỹ thuật và lịch sử");
     }
     void Products(Preview p){
-        foreach(var row in p.Items)Line(Or(row.Code,"Hàng hóa")+" · "+row.Unit,
-            row.Name+"\n"+DisplayRow.F(row.Quantity)+" × "+DisplayRow.F(row.Price)+"  ·  "+DisplayRow.F(row.Amount)+"  ·  "+row.Tax+"  ·  "+row.Nature);
+        Product("Hàng hóa · thuế","SL","Đơn giá","Thành tiền");
+        foreach(var row in p.Items)Product(row.Name+" · "+row.Unit+" · "+row.Tax,DisplayRow.F(row.Quantity),DisplayRow.F(row.Price),DisplayRow.F(row.Amount));
     }
     async void OpenVersion(CheckedRow item,Entry version){
         vm.Busy=true;vm.Notify();
@@ -238,7 +250,7 @@ public partial class MainWindow
             Group("Danh bạ");
             Note("Mỗi email có thể gửi cho nhiều người bán. Mở Danh bạ ở sổ đầu vào, chọn đúng email và MST rồi bấm Xem hóa đơn. Ở Cổng tra cứu, chỉ cho phép tên miền đã xác minh với bên bán.");
             Group("Chờ tải và cần kiểm tra");
-            Note("Với liên kết đang chờ, kiểm tra Tải XML qua liên kết của hộp thư rồi quét lại. Mở từng dòng cần kiểm tra để xem nguồn nhận và lý do. Các dòng này chưa được cộng vào Excel.");
+            Note("Với liên kết đang chờ, kiểm tra Tải XML và PDF qua liên kết của hộp thư rồi quét lại. Mở từng dòng cần kiểm tra để xem nguồn nhận và lý do. Các dòng này chưa được cộng vào Excel.");
             Group("Xuất Excel");
             Note("Muốn xuất kỳ đang xem, chọn Theo bộ lọc. Tổng hợp toàn kho bao gồm cả các hóa đơn đủ điều kiện ngoài kỳ lọc. Không cộng lại các báo cáo hộp thư vì một XML có thể đến nhiều nơi.");
             return;

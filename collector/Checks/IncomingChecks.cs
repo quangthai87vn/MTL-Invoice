@@ -43,6 +43,7 @@ partial class Program {
         var boxes=MailSource.Find(thunder).OrderBy(z=>z.Profile).ToArray();
         Check(boxes.Length==2&&boxes[0].Id!=boxes[1].Id,"two profiles same email distinct");
         var plan=new MailPlan(a,tmp,new(2026,5,1),boxes);
+        await PairTests(plan with{Parent=Path.Combine(tmp,"pdf-tests")},Check);
         var original=File.ReadAllBytes(boxes[0].Path);
         int calls=0;
         Task<byte[]> Fetch(Portal site,CancellationToken token){

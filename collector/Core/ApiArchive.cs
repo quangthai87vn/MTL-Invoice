@@ -163,19 +163,22 @@ public sealed partial class Store
         var hash=Query("SELECT pdf FROM api_files WHERE run=$0 AND k=$1",r=>r.GetString(0),run.Id,key).SingleOrDefault();
         if(string.IsNullOrEmpty(hash))return null;
         string rel=PdfRelative(run.Scope.Tax,key,hash);
-        return Intact(rel,hash)?Full(rel):null;
+        if(!Intact(rel,hash))return null;
+        try{ViettelApiFiles.ValidatePdf(Files.Read(Full(rel),Files.Max));return Full(rel);}
+        catch(Exception e) when(e is ApiProblem or Stop or IOException or UnauthorizedAccessException){return null;}
     }
 }
 
-internal sealed class ApiArchive(Store db,ApiCompany company,ApiSettings filters,bool refresh,string? retry,string? onlyKey)
+internal sealed class ApiArchive(Store db,ApiCompany company,ApiSettings filters,bool refresh,string? retry,string? onlyKey,HashSet<string>? repairKeys=null)
 {
+    bool Narrow=>onlyKey!=null||repairKeys!=null;
     internal Run? Run {get;private set;}
     internal Store Db=>db;
     internal ApiSettings Filters=>filters;
     internal bool Refresh=>refresh;
     internal bool Retrying=>retry!=null;
-    internal bool PreserveGap=>onlyKey!=null&&ApiSettings.HasGaps(Run?.State);
-    internal bool AllowPartial {get;}=onlyKey==null&&(retry==null||ApiSettings.HasGaps(db.Get(retry).State));
+    internal bool PreserveGap=>Narrow&&ApiSettings.HasGaps(Run?.State);
+    internal bool AllowPartial {get;}=onlyKey==null&&repairKeys==null&&(retry==null||ApiSettings.HasGaps(db.Get(retry).State));
     internal Row[] Expected {get;private set;}=[];
     internal void Start(ApiSample sample,DateOnly from,DateOnly to){
         var previous=retry==null?null:db.Get(retry);
@@ -184,20 +187,20 @@ internal sealed class ApiArchive(Store db,ApiCompany company,ApiSettings filters
                 throw new Stop("Khác hồ sơ, kỳ hoặc bộ lọc của lượt tải.");
             // Recheck the original scope in a fresh run when its list had gaps.
             // Newly discovered keys must not be filtered out by the old wanted set.
-            if(onlyKey==null&&ApiSettings.HasGaps(previous.State))retry=null;
+            if(!Narrow&&ApiSettings.HasGaps(previous.State))retry=null;
         }
         if(previous!=null&&retry!=null){
             if(ApiSettings.HasGaps(previous.State)&&db.ApiGaps(retry).Length==0)
                 throw new Stop("Lượt cũ thiếu thông tin khoảng ngày. Chọn Tra lại cả kỳ để đối chiếu.");
             var wanted=db.Rows(retry).ToDictionary(r=>r.Key);
             int fullCount=sample.Items.Count;
-            if((onlyKey==null||ApiSettings.HasGaps(previous.State))&&fullCount!=wanted.Count)throw new Stop("Số hóa đơn nguồn đã thay đổi. Hãy tải một lượt mới.");
+            if((!Narrow||ApiSettings.HasGaps(previous.State))&&fullCount!=wanted.Count)throw new Stop("Số hóa đơn nguồn đã thay đổi. Hãy tải một lượt mới.");
             // A single-file retry cannot certify a previous gap just because
             // the count matches. Verify the entire set before narrowing to one key.
             if(ApiSettings.HasGaps(previous.State)&&sample.Items.Any(i=>!wanted.ContainsKey(i.Id.Key)))
                 throw new Stop("Danh sách đã thay đổi. Chọn Tra lại cả kỳ để đối chiếu.");
-            sample.Items.RemoveAll(i=>!wanted.ContainsKey(i.Id.Key)||onlyKey!=null&&i.Id.Key!=onlyKey);
-            if(sample.Items.Count!=(onlyKey==null?wanted.Count:1))
+            sample.Items.RemoveAll(i=>!wanted.ContainsKey(i.Id.Key)||onlyKey!=null&&i.Id.Key!=onlyKey||repairKeys!=null&&!repairKeys.Contains(i.Id.Key));
+            if(sample.Items.Count!=(repairKeys?.Count??(onlyKey==null?wanted.Count:1)))
                 throw new Stop("Danh sách nguồn đã thay đổi. Chưa tải bù. Hãy tải một lượt mới để đối chiếu.");
             foreach(var i in sample.Items){
                 var row=wanted[i.Id.Key];

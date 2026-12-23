@@ -72,7 +72,8 @@ public sealed class ViettelApiProbe
     }
 
     public Task<ApiProbeResult> CollectAsync(ApiCompany company,Store store,SecureString password,DateOnly from,DateOnly to,
-        ApiSettings filters,bool refresh,IProgress<string>? status,CancellationToken ct,string? retry=null,string? onlyKey=null,IProgress<ApiProbeResult>? meter=null,ApiPeriod? leaveUnconfirmed=null){
+        ApiSettings filters,bool refresh,IProgress<string>? status,CancellationToken ct,string? retry=null,string? onlyKey=null,IProgress<ApiProbeResult>? meter=null,ApiPeriod? leaveUnconfirmed=null,HashSet<string>? repairKeys=null){
+        if(repairKeys!=null&&(retry==null||onlyKey!=null||repairKeys.Count==0))throw new Stop("Chọn hóa đơn trong đúng lượt cần tải bù.");
         company.Validate();
         if(tax!=company.Tax)throw new Stop("Sai MST công ty.");
         store.CheckApiCompany(company);
@@ -81,7 +82,7 @@ public sealed class ViettelApiProbe
             !ApiSample.Months(from,to).Any(m=>m.Start==skip.Start&&m.End==skip.End)))
             throw new Stop("Chỉ cho phép để lại một khoảng tháng khớp kỳ trong lượt tải mới.");
         return Execute(company.User,password,from,to,meter,ct,filters.InvoiceType,filters.Adjustment,
-            new ApiArchive(store,company,filters,retry==null&&refresh,retry,onlyKey),status,company:company,onlyKey:onlyKey,leaveUnconfirmed:leaveUnconfirmed);
+            new ApiArchive(store,company,filters,retry==null&&refresh,retry,onlyKey,repairKeys),status,company:company,onlyKey:onlyKey,leaveUnconfirmed:leaveUnconfirmed);
     }
 
     public Task<ApiProbeResult> RunAsync(string user,SecureString password,DateOnly from,DateOnly to,

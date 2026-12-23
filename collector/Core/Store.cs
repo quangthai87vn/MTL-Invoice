@@ -237,6 +237,8 @@ public sealed partial class Store : IDisposable
         catch(Exception e) when(e is InvalidDataException or Stop or NotSupportedException or IOException)
         {Hold(run,bytes,e is Stop?e.Message:"ZIP hỏng hoặc không đọc được.",attempt);return;}
         foreach(var data in xml)Accept(run,data,selected,attempt);
+        if(Files.Zip(bytes))try{SaveSalesPdfs(run,InvoicePdf.Parts(bytes));}
+        catch(InvalidDataException){Log(run.Id,"","","Không thể kiểm kê PDF trong giới hạn gói.",attempt);}
     }
     void Accept(Run run,byte[] data,IReadOnlyDictionary<string,Row>? selected,int attempt)
     {

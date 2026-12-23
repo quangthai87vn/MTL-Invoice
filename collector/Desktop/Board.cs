@@ -42,11 +42,11 @@ internal sealed partial class DisplayRow(CheckedRow item,bool web,bool issued,bo
     public string Day=>E.XmlDate?.ToString("dd/MM/yyyy",CultureInfo.InvariantCulture)??R.Day;
     public string XMLColor=>E.Verified?"#246CDE":"#BCC6D4";
     public string PDFColor=>item.HasPdf?"#EE2945":"#BCC6D4";
-    public Visibility PdfVisible=>R.Source=="api"?Visibility.Visible:Visibility.Collapsed;
+    public Visibility PdfVisible=>Visibility.Visible;
     public Pair Badge{
         get{
             string t=E.Status=="Xung đột"?"Xung đột":item.Missing?"Thiếu XML":item.Review&&!E.ImportOnly?"Cần kiểm tra":
-                !E.Verified?item.Result:R.Source=="api"&&!item.HasPdf?"Thiếu PDF":R.Source=="api"?"Đủ tệp":"Đủ XML";
+                !E.Verified?item.Result:item.HasPdf?"Đủ tệp":"Thiếu PDF";
             bool ok=t.StartsWith("Đủ"),red=t=="Xung đột";
             var relation=ok&&R.Source=="api"?(E.ImportOnly?"Thay thế":E.Replaced?"Bị thay thế":""):"";
             return new("•  "+t,relation,ok?"#007655":red?"#BA1C39":"#A65905",ok?"#E4F7F0":red?"#FFEDF0":"#FFF3DE",Full:relation!=""?t+" · "+relation:t+" "+E.Reason);
@@ -131,7 +131,7 @@ public partial class MainWindow
     }
     SalesSource SalesSnapshot()=>new(report??throw new Stop("Chọn lượt thu thập."),filtered,chosenKeys);
     void ExportSales(object sender,RoutedEventArgs e)=>Safe(()=>{
-        var window=new SalesDialog(DB,SalesSnapshot()){Owner=this};
+        var window=new SalesDialog(DB,UsingCompact?new SalesSource(report!,outbox.VisibleRows.Select(x=>x.Sale!),outbox.Selection):SalesSnapshot()){Owner=this};
         Dim(true);try{window.ShowDialog();}finally{Dim(false);}
     });
     string sort="";
@@ -187,7 +187,7 @@ public partial class MainWindow
         Hero.Height=tiny?0:h<700?68:shorter?113:137;
         DownloadSummary.Margin=new Thickness(narrow?12:24,tiny?8:22,narrow?12:24,tiny?8:22);
         Cards.Tag=width<950?1:width>1730?3:2;
-        if(portal&&!searchPinned)showSearch=RoomForSearch;
+
         UpdateColumns();
     }
     void UpdateIdentityHeading(){
@@ -382,6 +382,7 @@ public partial class MainWindow
         var ordered=desc?data.OrderByDescending(Order):data.OrderBy(Order);
         filtered=(sort=="PortalDay"?ordered.ThenByDescending(PublishedClock).ThenByDescending(InvoiceOrder):ordered).ToList();
         UpdateStatistics();
+        UpdateSellBook();
         chosenKeys.IntersectWith(filtered.Select(i=>i.Row.Key));
         DrawPage();
     }

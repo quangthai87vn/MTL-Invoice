@@ -70,16 +70,21 @@ public partial class MainWindow {
         if(r.Added!=41||r.Ignored!=1||r.ReviewCount!=1||r.DeferredCount!=1||purchases.Count!=43||inbox.Table.Items.Count!=20||Runs.Items.Count!=1||apiCompany!=null||store!=null)
             throw new Exception($"email-only {r.Summary} · {purchases.Count} rows, {Runs.Items.Count} history");
         inbox.Deferred.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
-        if(inbox.VisibleRows.Count!=1||!inbox.VisibleRows[0].Row.WaitingLink||inbox.Value1.Text!="41"||inbox.Value2.Text!="1")
+        if(inbox.VisibleRows.Count!=1||!inbox.VisibleRows[0].Row.WaitingLink||inbox.Value0.Text!="0"||inbox.Value1.Text!="0"||inbox.Value2.Text!="0")
             throw new Exception("waiting links or KPIs");
         inbox.All.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+        if(inbox.Value0.Text!="41"||inbox.Value1.Text!="0"||inbox.Value2.Text!="41"||inbox.VisibleRows.Count!=41)
+            throw new Exception("purchases only, file availability independent of approval");
+        inbox.RestoreSelection([inbox.VisibleRows.First().Id,inbox.VisibleRows.Last().Id]);
+        if(inbox.Scope.Count()!=2||inbox.Value0.Text!="41")throw new Exception("selection changed KPI");
+        inbox.RestoreSelection([]);
         Go(ViewId.Review);
         if(inbox.VisibleRows.Count!=1||MissingButton.IsVisible)throw new Exception("mail review action");
         Go(ViewId.Inbox);inbox.Query.Text="Mẫu 41";
         Go(ViewId.Sales);Go(ViewId.Inbox);
         if(inbox.VisibleRows.Count!=1)throw new Exception("lost filter");
         inbox.Query.Clear();
-        foreach(var (w,h,dpi) in new[]{(1366,768,1d),(1920,1080,1d),(1366,768,1.25d),(1366,768,1.5d)}){
+        foreach(var (w,h,dpi) in new[]{(1366,768,1d),(1920,1080,1d),(1920,1080,1.25d),(1920,1080,1.5d),(1366,768,1.25d),(1366,768,1.5d)}){
             Width=w/dpi+ActualWidth-Surface.ActualWidth;Height=h/dpi+ActualHeight-Surface.ActualHeight;
             await Task.Delay(160);
             var size=new Size(w/dpi,h/dpi);
@@ -88,6 +93,7 @@ public partial class MainWindow {
                 inbox.Footer.TranslatePoint(new Point(0,inbox.Footer.ActualHeight),Surface).Y>size.Height+1)
                 throw new Exception($"incoming layout {size} {inbox.Query.ActualWidth} {inbox.Table.ActualHeight}");
             void Capture(string name,FrameworkElement? child=null){
+                Surface.UpdateLayout();
                 var bmp=new RenderTargetBitmap(w,h,96*dpi,96*dpi,PixelFormats.Pbgra32);
                 bmp.Render(Surface);
                 if(child!=null){
@@ -104,6 +110,11 @@ public partial class MainWindow {
                 using var file=File.Create(Path.Combine(home,$"{name}-{Math.Round(size.Width)}.png"));png.Save(file);
             }
             Capture("incoming");
+            Detail(inbox,inbox.VisibleRows[19]);Step(Next,new());
+            if(detailItem!=inbox.VisibleRows[20])throw new Exception("cross-page purchase");
+            Capture("purchase");ClosePane(this,new());
+            inbox.ReturnTo(inbox.VisibleRows[0],true);
+            PreviewRepair(inbox,inbox.Scope.ToArray());Capture("repair");ClosePane(this,new());
             if(w==1366&&dpi==1){
                 SupplierDirectory directory;
                 using(var ledger=new IncomingLedger(saved))directory=ledger.DirectoryView();

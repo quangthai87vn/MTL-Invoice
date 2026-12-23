@@ -9,7 +9,13 @@ internal interface IIncomingMailSource {
 
 // Only this sink can transfer a MIME candidate to the buyer-gated ledger.
 internal sealed class MailBatch(IncomingLedger? db,MailPlan plan,MailSource source,MailRun run,Action<string> progress,
-    Func<Portal,CancellationToken,Task<byte[]>>? fetch,CancellationToken ct,Func<MailSource,bool>? allowed=null){
+    Func<Portal,CancellationToken,Task<byte[]>>? fetch,CancellationToken ct,Func<MailSource,bool>? allowed=null,
+    Func<Portal,CancellationToken,Task<byte[]>>? fetchPdf=null){
+    readonly Dictionary<string,List<byte[]>> delayed=[];
+    long delayedSize;
+    readonly Dictionary<string,List<Purchase>> attached=[];
+    readonly List<Purchase> received=[];
+    readonly List<byte[]> embedded=[];
     internal MailSource Box=>source;
     internal CancellationToken Token=>ct;
     internal MailRun Run=>run;
@@ -39,6 +45,7 @@ internal sealed class MailBatch(IncomingLedger? db,MailPlan plan,MailSource sour
         if(db!=null){
             int other=run.Other;
             db.Receive(run,bytes,src);
+            if(db.ByHash(Mail.Hash(bytes)) is {} file)received.Add(file);
             Parts.Add(run.Other!=other?"Khác MST":src.Source+" "+Mail.Hash(bytes));
         }else{
             var doc=IncomingLedger.Inspect(bytes,plan.Tax);
@@ -48,6 +55,11 @@ internal sealed class MailBatch(IncomingLedger? db,MailPlan plan,MailSource sour
     }
     // A random attachment must not hide a valid lookup link in the same message.
     bool Package(byte[] bytes,Delivery src,bool fromLink=false){
+        try{embedded.AddRange(InvoicePdf.Parts(bytes));}
+        catch(Exception ex) when(ex is InvalidDataException or IOException or NotSupportedException){
+            // A broken auxiliary file does not invalidate an independently readable XML.
+            embedded.Add([]);
+        }
         var rejected=new List<byte[]>();
         var unpacked=MTLInvoice.Invoice.Unpack(bytes,rejected.Add);
         var incomplete=rejected.Where(InvoiceMail.InvoiceShape).ToArray();
@@ -73,15 +85,24 @@ internal sealed class MailBatch(IncomingLedger? db,MailPlan plan,MailSource sour
             linkError=true;
         }
         bool found=false,broken=false;
+        received.Clear();embedded.Clear();
+        var remaining=64*1024*1024;
+        int count=0;
         if(imap==null)Parts.Clear();
         int before=Parts.Count;
         foreach(var part in mail.BodyParts.OfType<MimePart>()){
             var ext=Path.GetExtension(part.FileName??"").ToLowerInvariant();
-            if(ext is not (".xml" or ".zip")&&part.ContentType.MimeType.ToLowerInvariant() is not
-                ("application/xml" or "text/xml" or "application/zip" or "application/x-zip-compressed"))continue;
+            if(ext is not (".xml" or ".zip" or ".pdf")&&part.ContentType.MimeType.ToLowerInvariant() is not
+                ("application/pdf" or "application/xml" or "text/xml" or "application/zip" or "application/x-zip-compressed"))continue;
             try{
                 if(part.Content==null){broken=true;continue;}
+                if(++count>200)throw new InvalidDataException();
                 var bytes=MTLInvoice.Invoice.Decode(part);
+                if((remaining-=bytes.Length)<0)throw new InvalidDataException();
+                if(ext==".pdf"||part.ContentType.MimeType=="application/pdf"){
+                    embedded.Add(bytes.Length<=InvoicePdf.Max?bytes:[]);
+                    continue;
+                }
                 var src=origin with{Source=bytes.AsSpan().StartsWith("PK"u8)?"ZIP":"Đính kèm"};
                 if(links.Length>0&&links.All(p=>p.Url.IdnHost==links[0].Url.IdnHost))
                     src=src with{Host=links[0].Url.IdnHost,Discovered=links[0].Name==NewPortal.Label};
@@ -91,10 +112,25 @@ internal sealed class MailBatch(IncomingLedger? db,MailPlan plan,MailSource sour
                 broken=true;
             }
         }
-        if(found)return;
+        if(found&&db==null)return;
+        if(found&&received.Count>0&&db!=null){
+            var direct=origin with{Source="Đính kèm"};
+            foreach(var group in received.GroupBy(f=>f.Origins.LastOrDefault(o=>o.Message==origin.Message&&
+                (o.ConnectionId??o.Box)==source.Id)??direct))
+                db.Pair(run,group,embedded,group.Key,links.Length==0&&!linkError&&!broken?IncomingLedger.Only:"");
+            var missing=received.Where(f=>!db.Status(f).Pair).DistinctBy(f=>f.Hash).ToList();
+            if(missing.Count==0||links.Length==0)return;
+            attached[origin.Message]=missing;
+        }
         try{
+            if(!found&&!promo&&links.Length==0&&known&&db?.FollowUp(run,embedded,origin with{Source="Đính kèm"})==true){
+                Start(origin);return;
+            }
             if(linkError){Problem(origin,"Không đọc được nội dung thư.");return;}
             if(links.Length>0){
+                long size=embedded.Sum(p=>(long)p.Length);
+                if(!found&&db!=null&&size>0&&delayedSize+size<=64*1024*1024&&delayed.TryAdd(origin.Message,[..embedded]))
+                    delayedSize+=size;
                 pending.AddRange(links.Select(p=>new Request(letter,p){Sender=sender}));
                 return;
             }
@@ -109,6 +145,36 @@ internal sealed class MailBatch(IncomingLedger? db,MailPlan plan,MailSource sour
             Problem(origin,"Không đọc được nội dung thư.");
         }
     }
+    internal async Task PdfLink(Portal portal,Delivery src,PortalBrowser browser,Purchase[] targets,
+        Func<Portal,CancellationToken,Task<byte[]>>? loader=null){
+        if(db==null||targets.Length==0)return;
+        Check();
+        var reason=!Follow?IncomingLedger.Blocked:src.Discovered&&!db.Permitted(src.Sender,src.Host)?NewPortal.NeedPermission:"";
+        if(reason==""){
+            try{
+                byte[] bytes;
+                if(loader!=null)bytes=await loader(portal,ct);
+                else if(src.Discovered)bytes=await NewPortal.Download(portal,ct,true);
+                else try{bytes=await browser.GetAsync(portal,ct,true);}
+                catch(TimeoutException) when(portal.Name=="Bkav"){
+                    Check();
+                    await Task.Delay(1200,ct);
+                    await using var retryBrowser=new PortalBrowser();
+                    bytes=await retryBrowser.GetAsync(portal,ct,true);
+                }
+                Check();
+                db.Pair(run,targets,InvoicePdf.Parts(bytes),src,IncomingLedger.Retry);
+                return;
+            }catch(Exception e) when(e is not Stop&&!ct.IsCancellationRequested){
+                reason=e switch {
+                    InvalidDataException when portal.Name=="VNPT"=>IncomingLedger.DirectXml,
+                    TimeoutException or TaskCanceledException=>IncomingLedger.TimedOut,
+                    _=>IncomingLedger.Retry
+                };
+            }
+        }
+        foreach(var file in targets)db.Attempt(file,src,reason);
+    }
     internal async Task Link(Request req,Delivery src,PortalBrowser browser){
         Check();
         var portal=req.Source;
@@ -119,11 +185,22 @@ internal sealed class MailBatch(IncomingLedger? db,MailPlan plan,MailSource sour
             if(Portal.Identify(portal.Url.AbsoluteUri) is not {} builtin||!builtin.Allows(builtin.Url)){
                 Problem(src,"Liên kết không được hỗ trợ. Kiểm tra thư gốc.");return;
             }
-            portal=builtin;
+            portal=builtin with{Companion=portal.Companion};
         }
+        received.Clear();embedded.Clear();
+        if(delayed.Remove(src.Message,out var saved)){
+            embedded.AddRange(saved);delayedSize-=saved.Sum(x=>(long)x.Length);
+        }
+        if(attached.TryGetValue(src.Message,out var direct))received.AddRange(direct);
         byte[][] cached;
         try{cached=db.Cache(req.Key,src.Discovered?src:null);}catch(Stop){cached=[];}
-        if(cached.Length>0){foreach(var bytes in cached)Receive(bytes,src);return;}
+        if(received.Count==0)foreach(var bytes in cached)Receive(bytes,src);
+        if(received.Count>0){
+            if(embedded.Count!=0)db.Pair(run,received,embedded,src with{Source="Đính kèm",LinkHash=""},"");
+            var targets=received.Where(f=>!db.Status(f).Pair).ToArray();
+            if(targets.Length>0&&(fetch==null||fetchPdf!=null))await PdfLink(portal,src,browser,targets,fetchPdf);
+            return;
+        }
         if(src.Discovered&&!db.Permitted(src.Sender,src.Host)){Problem(src,NewPortal.NeedPermission);return;}
         if(!Follow){Deferred=true;Problem(src,PendingMail.LinkOff);return;}
         try{
@@ -131,6 +208,9 @@ internal sealed class MailBatch(IncomingLedger? db,MailPlan plan,MailSource sour
                 await NewPortal.Download(portal,ct):await browser.GetAsync(portal,ct);
             Check();
             Package(bytes,src,true);
+            db.Pair(run,received,embedded,src,"");
+            var targets=received.Where(f=>!db.Status(f).Pair).ToArray();
+            if(targets.Length>0&&(fetch==null||fetchPdf!=null))await PdfLink(portal,src,browser,targets,fetchPdf);
         }catch(InvalidDataException) when(src.Discovered){
             Problem(src,NewPortal.Unsupported);
         }

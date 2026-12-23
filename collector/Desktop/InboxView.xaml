@@ -11,7 +11,7 @@
      <Border Name="Symbol0" CornerRadius="11" Width="38" Height="38" Margin="0,0,11,0" Background="#EAF3FF">
       <Viewbox Margin="9"><Canvas Width="24" Height="24"><Path Data="M2 4H22V20H2ZM2 5L12 13L22 5" Stroke="#2665DE" StrokeThickness="1.65" StrokeLineJoin="Round"/></Canvas></Viewbox>
      </Border>
-     <StackPanel><TextBlock Style="{StaticResource Muted}" Text="Thư đã quét"/><Viewbox Height="28" StretchDirection="DownOnly" HorizontalAlignment="Left"><TextBlock Name="Value0" FontSize="22" FontWeight="Bold"/></Viewbox></StackPanel>
+     <StackPanel><TextBlock Style="{StaticResource Muted}" Text="Hóa đơn"/><Viewbox Height="28" StretchDirection="DownOnly" HorizontalAlignment="Left"><TextBlock Name="Value0" FontSize="22" FontWeight="Bold"/></Viewbox></StackPanel>
     </DockPanel>
    </Border>
    <Border Grid.Column="1" Padding="16,0,8,0" BorderBrush="#DEE5EE" BorderThickness="1,0,0,0">
@@ -19,7 +19,7 @@
      <Border Name="Symbol1" CornerRadius="11" Width="38" Height="38" Margin="0,0,11,0" Background="#E5F8F0">
       <Viewbox Margin="9"><Canvas Width="24" Height="24"><Path Data="M3 12A9 9 0 1 0 21 12A9 9 0 1 0 3 12M8 12L11 15L16 9" Stroke="#008661" StrokeThickness="1.65" StrokeLineJoin="Round"/></Canvas></Viewbox>
      </Border>
-     <StackPanel><TextBlock Style="{StaticResource Muted}" Text="Hóa đơn đã lưu" ToolTip="Hóa đơn đủ điều kiện tính tổng và xuất Excel"/><Viewbox Height="28" StretchDirection="DownOnly" HorizontalAlignment="Left"><TextBlock Name="Value1" FontSize="22" FontWeight="Bold"/></Viewbox></StackPanel>
+     <StackPanel><TextBlock Style="{StaticResource Muted}" Text="Đủ XML và PDF" ToolTip="Cả hai tệp đã kiểm tra"/><Viewbox Height="28" StretchDirection="DownOnly" HorizontalAlignment="Left"><TextBlock Name="Value1" FontSize="22" FontWeight="Bold"/></Viewbox></StackPanel>
     </DockPanel>
    </Border>
    <Border Grid.Column="2" Padding="16,0,8,0" BorderBrush="#DEE5EE" BorderThickness="1,0,0,0">
@@ -27,7 +27,7 @@
      <Border Name="Symbol2" CornerRadius="11" Width="38" Height="38" Margin="0,0,11,0" Background="#FFF3DE">
       <Viewbox Margin="9"><Canvas Width="24" Height="24"><Path Data="M12 2L1 21H23ZM12 9V14M12 16V18" Stroke="#BD6203" StrokeThickness="1.65" StrokeLineJoin="Round"/></Canvas></Viewbox>
      </Border>
-     <StackPanel><TextBlock Style="{StaticResource Muted}" Text="Cần kiểm tra"/><Viewbox Height="28" StretchDirection="DownOnly" HorizontalAlignment="Left"><TextBlock Name="Value2" FontSize="22" FontWeight="Bold"/></Viewbox></StackPanel>
+     <StackPanel><TextBlock Style="{StaticResource Muted}" Text="Thiếu tệp"/><Viewbox Height="28" StretchDirection="DownOnly" HorizontalAlignment="Left"><TextBlock Name="Value2" FontSize="22" FontWeight="Bold"/></Viewbox></StackPanel>
     </DockPanel>
    </Border>
    <Border Grid.Column="3" Padding="16,0,8,0" BorderBrush="#DEE5EE" BorderThickness="1,0,0,0">
@@ -35,7 +35,7 @@
      <Border Name="Symbol3" CornerRadius="11" Width="38" Height="38" Margin="0,0,11,0" Background="#EFEAFF">
       <Viewbox Margin="9"><Canvas Width="24" Height="24"><Path Data="M21 6H4A2 2 0 0 1 4 2H19V6M2 4V20H21V6M21 11H15A2 2 0 0 0 15 16H21" Stroke="#7343EF" StrokeThickness="1.65" StrokeLineJoin="Round"/></Canvas></Viewbox>
      </Border>
-     <StackPanel><TextBlock Style="{StaticResource Muted}" Text="Tổng tiền mua vào"/><Viewbox Height="28" StretchDirection="DownOnly" HorizontalAlignment="Left"><TextBlock Name="Value3" FontSize="22" FontWeight="Bold"/></Viewbox></StackPanel>
+     <StackPanel><TextBlock Style="{StaticResource Muted}" Text="Tổng theo bộ lọc"/><Viewbox Height="28" StretchDirection="DownOnly" HorizontalAlignment="Left"><TextBlock Name="Value3" FontSize="22" FontWeight="Bold"/></Viewbox></StackPanel>
     </DockPanel>
    </Border>
    </Grid>
@@ -43,20 +43,24 @@
   <Border Style="{StaticResource Card}" Padding="0">
    <DockPanel>
     <DockPanel DockPanel.Dock="Top" Margin="10,0,9,0" Name="Tabs" Height="46">
-     <Button Content="⚙  Cấu hình email" Style="{StaticResource Link}" DockPanel.Dock="Right" Click="Configure"/>
-     <Button Content="Danh bạ" ToolTip="Email nhà cung cấp và cổng tra cứu" Style="{StaticResource Link}" DockPanel.Dock="Right" Click="ShowDirectory"/>
-     <Button Content="Kết quả quét" Name="SourceResults" Style="{StaticResource Link}" DockPanel.Dock="Right" Click="ShowResults"/>
+     <Button Name="SetupButton" Content="⚙  Cấu hình email" Style="{StaticResource Link}" DockPanel.Dock="Right" Click="Configure"/>
+     <Button Name="DirectoryButton" Content="Danh bạ" ToolTip="Email nhà cung cấp và cổng tra cứu" Style="{StaticResource Link}" DockPanel.Dock="Right" Click="ShowDirectory"/>
+     <Button Name="AuditButton" Visibility="Collapsed" Content="Đối soát Viettel  ›" DockPanel.Dock="Right" Style="{StaticResource Link}" Click="Reconcile"/>
+      <Button Content="Kết quả quét" Name="SourceResults" Style="{StaticResource Link}" DockPanel.Dock="Right" Click="ShowResults"/>
      <Button Content="Toàn kho" Name="AllRuns" Style="{StaticResource Link}" DockPanel.Dock="Right" Visibility="Collapsed" Click="LeaveRun"/>
      <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left"><StackPanel Name="Segments" Orientation="Horizontal">
       <Button Style="{StaticResource BookTab}" Name="All" Click="SelectSegment"/>
       <Button Style="{StaticResource BookTab}" Name="Stored" Click="SelectSegment"/>
-      <Button Style="{StaticResource BookTab}" Name="Problems" Click="SelectSegment"/>
+      <Button Style="{StaticResource BookTab}" Name="Missing" Click="SelectSegment"/>
+       <Button Style="{StaticResource BookTab}" Name="Problems" ToolTip="Hóa đơn đủ tệp vẫn có thể cần kiểm tra nghiệp vụ." Click="SelectSegment"/>
       <Button Style="{StaticResource BookTab}" Name="Deferred" ToolTip="Có liên kết tra cứu nhưng chưa tải XML. Bật tải qua liên kết trong Cấu hình email rồi quét lại." Click="SelectSegment"/>
      </StackPanel></Viewbox>
     </DockPanel>
     <Border DockPanel.Dock="Top" Padding="16,9" Name="Toolbar" BorderBrush="{StaticResource Line}" BorderThickness="0,1">
      <DockPanel>
-      <Button Content="☷  Bộ lọc" DockPanel.Dock="Right" Margin="8,0,0,0" Click="Filters"/>
+      <Button DockPanel.Dock="Right" Content="▥" AutomationProperties.Name="Chọn cột" ToolTip="Chọn cột" Margin="6,0,0,0" Click="Columns"/>
+       <Button DockPanel.Dock="Right" Content="Đặt lại" Style="{StaticResource Link}" Name="ClearFilters" Click="Reset" Visibility="Collapsed"/>
+       <Button Content="☷  Bộ lọc" DockPanel.Dock="Right" Margin="8,0,0,0" Click="Filters"/>
       <Button Name="Range" MinWidth="146" DockPanel.Dock="Right" Margin="8,0,0,0" Click="Filters" FontSize="13"/>
       <ComboBox Name="Method" ToolTip="Cách đọc thư" DockPanel.Dock="Right" Style="{StaticResource Picker}" Width="150" Margin="8,0,0,0" SelectionChanged="Changed"/>
       <ComboBox Name="Account" DockPanel.Dock="Right" Style="{StaticResource Picker}" Width="194" Margin="8,0,0,0" SelectionChanged="Changed" DisplayMemberPath="Label" SelectedValuePath="Id"/>
@@ -67,7 +71,8 @@
       </Border>
      </DockPanel>
     </Border>
-    <Border Name="Footer" DockPanel.Dock="Bottom" Padding="14,6" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0">
+    <TextBlock DockPanel.Dock="Top" Name="FilterInfo" Margin="15,3" TextTrimming="CharacterEllipsis" Style="{StaticResource Muted}"/>
+     <Border Name="Footer" DockPanel.Dock="Bottom" Padding="14,6" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0">
      <DockPanel>
       <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
        <ComboBox Name="SizeBox" Style="{StaticResource Picker}" Width="108" Height="31" FontSize="12" SelectionChanged="Changed"/>
@@ -79,10 +84,15 @@
      </DockPanel>
     </Border>
     <Grid>
-     <DataGrid Name="Table" CanUserReorderColumns="False" Foreground="{StaticResource Ink}" RowHeight="52" ColumnHeaderHeight="41" AlternatingRowBackground="White" PreviewKeyDown="Press" Sorting="Order">
-      <DataGrid.RowStyle><Style TargetType="DataGridRow"><EventSetter Event="MouseLeftButtonUp" Handler="Inspect"/></Style></DataGrid.RowStyle>
+     <DataGrid Name="Table" SelectionMode="Single"  CanUserReorderColumns="False" Foreground="{StaticResource Ink}" RowHeight="52" ColumnHeaderHeight="41" AlternatingRowBackground="White" PreviewKeyDown="Press" Sorting="Order">
+      <DataGrid.RowStyle><Style TargetType="DataGridRow"><EventSetter Event="MouseLeftButtonUp" Handler="Inspect"/>
+      <Style.Triggers><Trigger Property="IsSelected" Value="True"><Setter Property="Background" Value="#EBF3FF"/><Setter Property="Foreground" Value="#14253C"/></Trigger></Style.Triggers></Style></DataGrid.RowStyle>
       <DataGrid.Columns>
-     <DataGridTemplateColumn Header="Ngày" Width="0.95*" MinWidth="94" CanUserSort="True" SortMemberPath="Date">
+       <DataGridTemplateColumn Width="40" CanUserSort="False">
+        <DataGridTemplateColumn.Header><CheckBox x:Name="SelectPage" Click="TickPage" AutomationProperties.Name="Chọn trang hiện tại"/></DataGridTemplateColumn.Header>
+        <DataGridTemplateColumn.CellTemplate><DataTemplate><CheckBox HorizontalAlignment="Center" AutomationProperties.Name="{Binding Number}" IsChecked="{Binding Marked,Mode=OneWay}" Click="Tick" IsEnabled="{Binding Invoice}"/></DataTemplate></DataGridTemplateColumn.CellTemplate>
+       </DataGridTemplateColumn>
+     <DataGridTemplateColumn Header="Ngày lập" Width="0.95*" MinWidth="94" CanUserSort="True" SortMemberPath="Date">
       <DataGridTemplateColumn.CellTemplate><DataTemplate><StackPanel ToolTip="{Binding Tip}">
        <TextBlock Text="{Binding Day}" TextTrimming="CharacterEllipsis" FontWeight="Normal"  />
        <TextBlock Text="{Binding DayHint}" Style="{StaticResource Muted}"/>
@@ -94,34 +104,45 @@
        <TextBlock Text="{Binding Series}" Style="{StaticResource Muted}"/>
       </StackPanel></DataTemplate></DataGridTemplateColumn.CellTemplate>
      </DataGridTemplateColumn>
-     <DataGridTemplateColumn Header="Nhà cung cấp / Tiêu đề thư" Width="2.9*" MinWidth="175" CanUserSort="False" SortMemberPath="">
+     <DataGridTemplateColumn Header="Nhà cung cấp" Width="2.9*" MinWidth="175" CanUserSort="False" SortMemberPath="">
       <DataGridTemplateColumn.CellTemplate><DataTemplate><StackPanel ToolTip="{Binding Tip}">
        <TextBlock Text="{Binding Supplier}" TextTrimming="CharacterEllipsis" FontWeight="SemiBold"  />
        <TextBlock Text="{Binding Tax}" Style="{StaticResource Muted}"/>
       </StackPanel></DataTemplate></DataGridTemplateColumn.CellTemplate>
      </DataGridTemplateColumn>
-     <DataGridTemplateColumn Header="Tổng tiền (₫)" Width="1.15*" MinWidth="110" CanUserSort="True" SortMemberPath="Total">
+     <DataGridTemplateColumn Header="Tổng tiền" Width="1.15*" MinWidth="110" CanUserSort="True" SortMemberPath="Total">
       <DataGridTemplateColumn.CellTemplate><DataTemplate><StackPanel ToolTip="{Binding Tip}">
        <TextBlock Text="{Binding Amount}" TextTrimming="CharacterEllipsis" FontWeight="SemiBold" TextAlignment="Right" />
 
       </StackPanel></DataTemplate></DataGridTemplateColumn.CellTemplate>
      </DataGridTemplateColumn>
-     <DataGridTemplateColumn Header="Nguồn / Hộp thư" Width="1.65*" MinWidth="126" CanUserSort="False" SortMemberPath="">
+     <DataGridTemplateColumn Header="Nguồn" Width="1.65*" MinWidth="126" CanUserSort="False" SortMemberPath="">
       <DataGridTemplateColumn.CellTemplate><DataTemplate><StackPanel ToolTip="{Binding Tip}">
        <TextBlock Text="{Binding Via}" TextTrimming="CharacterEllipsis" FontWeight="Normal"  />
        <TextBlock Text="{Binding Account}" Style="{StaticResource Muted}"/>
       </StackPanel></DataTemplate></DataGridTemplateColumn.CellTemplate>
      </DataGridTemplateColumn>
-       <DataGridTemplateColumn Header="Trạng thái" Width="1.24*" MinWidth="142" CanUserSort="False">
+       <DataGridTemplateColumn Header="Trạng thái tệp" Width="1.24*" MinWidth="142" CanUserSort="False">
         <DataGridTemplateColumn.CellTemplate><DataTemplate><Border Background="{Binding Tint}" Padding="8,4" CornerRadius="6" HorizontalAlignment="Left" ToolTip="{Binding Why}"><TextBlock Text="{Binding Status}" Foreground="{Binding Ink}" FontSize="12.5"/></Border></DataTemplate></DataGridTemplateColumn.CellTemplate>
        </DataGridTemplateColumn>
-       <DataGridTemplateColumn Header="Tệp" Width="86" CanUserSort="False"><DataGridTemplateColumn.CellTemplate><DataTemplate>
+       <DataGridTemplateColumn Header="XML / PDF" Width="104" CanUserSort="False"><DataGridTemplateColumn.CellTemplate><DataTemplate>
         <DockPanel><TextBlock DockPanel.Dock="Right" Text="›" Foreground="#6B809D" FontSize="18" Margin="0,0,8,0"/>
-         <Button Click="OpenFile" ToolTip="Mở XML đã đối chiếu" Padding="0" BorderThickness="0" Visibility="{Binding HasFile}" HorizontalAlignment="Left">
-          <Grid Width="25" Height="28"><Path Stroke="#276CE7" StrokeThickness="1.2" Data="M4 1H15L22 8V26H4ZM15 1V8H22"/><Border CornerRadius="2" Height="11" Background="#276CE7" Margin="0,5,0,0"><TextBlock FontSize="8" Foreground="White" FontWeight="Bold" HorizontalAlignment="Center">XML</TextBlock></Border></Grid>
-         </Button>
+         <StackPanel Orientation="Horizontal"><Button Click="OpenFile" Tag="XML" ToolTip="{Binding XMLHint}" AutomationProperties.Name="{Binding XMLHint}" Padding="0" Margin="0,0,5,0" BorderThickness="0" Width="31" Height="34" Background="Transparent">
+          <Grid Width="29" Height="31">
+           <Grid Visibility="{Binding XMLReady}"><Path Stroke="#2168DE" StrokeThickness="1.2" Data="M5 1H16L24 9V29H5ZM16 1V9H24"/><Border CornerRadius="2" Height="12" Background="#2168DE" Margin="0,6,0,0"><TextBlock FontSize="9" Foreground="White" FontWeight="Bold" HorizontalAlignment="Center">XML</TextBlock></Border></Grid>
+           <Grid Visibility="{Binding XMLMissing}"><Rectangle Stroke="#2168DE" StrokeDashArray="3,2" RadiusX="4" RadiusY="4" Margin="1"/><TextBlock Foreground="#2168DE" FontSize="10" FontWeight="SemiBold" TextAlignment="Center" VerticalAlignment="Center" Text="↓&#10;XML"/></Grid>
+          </Grid></Button><Button Click="OpenFile" Tag="PDF" ToolTip="{Binding PDFHint}" AutomationProperties.Name="{Binding PDFHint}" Padding="0" Margin="0,0,5,0" BorderThickness="0" Width="31" Height="34" Background="Transparent">
+          <Grid Width="29" Height="31">
+           <Grid Visibility="{Binding PDFReady}"><Path Stroke="#D51D41" StrokeThickness="1.2" Data="M5 1H16L24 9V29H5ZM16 1V9H24"/><Border CornerRadius="2" Height="12" Background="#D51D41" Margin="0,6,0,0"><TextBlock FontSize="9" Foreground="White" FontWeight="Bold" HorizontalAlignment="Center">PDF</TextBlock></Border></Grid>
+           <Grid Visibility="{Binding PDFMissing}"><Rectangle Stroke="#D51D41" StrokeDashArray="3,2" RadiusX="4" RadiusY="4" Margin="1"/><TextBlock Foreground="#D51D41" FontSize="10" FontWeight="SemiBold" TextAlignment="Center" VerticalAlignment="Center" Text="↓&#10;PDF"/></Grid>
+          </Grid></Button></StackPanel>
         </DockPanel></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
-      </DataGrid.Columns>
+       <DataGridTextColumn Header="Phát hành" Binding="{Binding Issued}" Width="145" Visibility="Collapsed"/>
+        <DataGridTextColumn Header="Trước thuế" Binding="{Binding Net}" Width="132" Visibility="Collapsed"/>
+        <DataGridTextColumn Header="Tiền thuế" Binding="{Binding Vat}" Width="123" Visibility="Collapsed"/>
+        <DataGridTextColumn Header="Hộp thư" Binding="{Binding Mailbox}" Width="185" Visibility="Collapsed"/>
+        <DataGridTextColumn Header="Ngày nhận" Binding="{Binding Received}" Width="126" Visibility="Collapsed"/>
+       </DataGrid.Columns>
      </DataGrid>
      <TextBlock Name="Empty" TextAlignment="Center" TextWrapping="Wrap" VerticalAlignment="Center" Foreground="#576F8B" IsHitTestVisible="False" Margin="25,40,25,0"/>
     </Grid>

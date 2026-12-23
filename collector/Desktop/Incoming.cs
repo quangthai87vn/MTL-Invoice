@@ -22,11 +22,12 @@ public partial class MainWindow {
     bool mailWorking;
     void InitIncoming(){
         BuyHost.Content=inbox;
+        InitBooks();
         inbox.ConfigureAction=ConfigureMail;
         inbox.FilterAction=PurchaseFilters;
         inbox.DirectoryAction=()=>Safe(OpenDirectory);
         inbox.ResultsAction=()=>{if((pastMail??history.FirstOrDefault()) is {} run)ShowScanResults(run);};
-        inbox.DetailAction=(r,open)=>Safe(()=>ShowPurchase(r,open));
+
         inbox.LeaveAction=()=>{
             if(incoming==null)return;
             pastMail=null;
@@ -52,6 +53,9 @@ public partial class MainWindow {
         changing=false;ApplyFilter();
     }
     void ClearMail(){
+        if(Overlay.IsVisible)ClosePane(this,new());
+        if(bookKey!="")salesViews[bookKey]=outbox.Snapshot();
+        bookKey="";legacyBoard=false;
         if(incoming!=null&&pastMail==null)savedFilters[incoming.Tax]=inbox.Snapshot();
         history=[];purchases=[];incoming=null;pastMail=null;
         MailPeriod.Text=MailStatus.Text="";
@@ -59,6 +63,7 @@ public partial class MainWindow {
     }
     async Task SwitchInbox(ApiCompany company){
         incoming=new CompanyBook(home).Plan(company);
+        inbox.Preference=ViewPath(company.Tax,"in");
         try{await ReadInbox(savedFilters.GetValueOrDefault(company.Tax));}
         catch(Exception){MailPeriod.Text="Không đọc được kho mua vào. Kiểm tra thư mục và quyền truy cập.";}
     }
@@ -70,7 +75,7 @@ public partial class MainWindow {
             using var ledger=new IncomingLedger(plan);
             return (rows:ledger.Rows(),runs:ledger.History.ToList());
         });
-        if(!ReferenceEquals(incoming,plan))return;
+        if(!ReferenceEquals(incoming,plan)||pastMail?.Id!=id)return;
         purchases=data.rows;history=data.runs;
         pastMail=history.Find(x=>x.Id==id);
         var rows=purchases;
@@ -82,7 +87,7 @@ public partial class MainWindow {
         SyncCounts();DisplayIncoming();
     }
     void SyncCounts(){
-        int a=purchases.Count(x=>x.NeedsReview),b=report?.Items.Count(RequiresAttention)??0;
+        int a=purchases.Count(x=>x.NeedsReview||x.State.Review),b=report?.Items.Count(RequiresAttention)??0;
         NavCount.Text=(a+b).ToString();
         Badge.Visibility=V(Brand.Visibility==Visibility.Visible&&a+b>0);
         ReviewBuy.Content="Đầu vào  "+a;ReviewSell.Content="Đầu ra  "+b;
@@ -98,12 +103,11 @@ public partial class MainWindow {
             pastMail=null;
             inbox.Set(purchases,history.FirstOrDefault(),incoming,incoming==null?null:savedFilters.GetValueOrDefault(incoming.Tax),false);
         }
-        inbox.reviewing=here==ViewId.Review;
+        inbox.RefreshMode(here==ViewId.Review);
         var run=pastMail??history.FirstOrDefault();
         MailPeriod.Text=(pastMail==null?"Email":"Lịch sử · "+pastMail.Source)+"  ·  "+MailStatus.Text+
             (run==null?"  ·  Chưa quét":$"  ·  {run.Time:HH:mm · dd/MM/yyyy}  ·  {run.State}");
         MailPeriod.ToolTip=run?.Summary;
-        inbox.Draw();
     }
     void MergeHistory(IEnumerable<PastRow> sales){
         var rows=sales.ToList();
@@ -188,7 +192,7 @@ public partial class MainWindow {
                         var chosen=only==null?plan:plan with{Boxes=plan.Boxes.Where(b=>b.Id==only).ToArray()};
                         var run=await Task.Run(()=>MailCollector.ScanAsync(chosen,Discovery,((IProgress<string>)progress).Report,ct,
                             access:book.Access(plan.Tax),automatic:automatic));
-                        if(mine){
+                        if(mine&&incoming?.Tax==plan.Tax){
                             if(!automatic)completed=run;
                             var state=pastMail==null?inbox.Snapshot():savedFilters.GetValueOrDefault(plan.Tax);
                             pastMail=null;await ReadInbox(state);
@@ -200,7 +204,7 @@ public partial class MainWindow {
                 }
                 return string.Join(Environment.NewLine,result);
             });
-            if(completed?.Results.Count>0&&!closing)ShowScanResults(completed);
+            if(completed?.Results.Count>0&&!closing&&IsIncoming)ShowScanResults(completed);
         }finally{mailWorking=false;if(!closing&&!smoke)schedule.Start();}
     }
     void ShowPurchase(PurchaseView row,bool open){
@@ -210,21 +214,25 @@ public partial class MainWindow {
             Process.Start(new ProcessStartInfo(db.Location(row.File)){UseShellExecute=true});return;
         }
         Pane(row.WaitingLink?"Chờ tải XML · "+row.Origins[0].Source:row.Data==null?"Cần kiểm tra":"Hóa đơn "+row.Data.Number,activeCompany+" · Đầu vào");
-        if(row.WaitingLink)Note("Đã nhận diện liên kết tra cứu. Chưa tải XML hoặc kiểm tra MST người mua. Để tải, bật “Tải XML qua liên kết” cho kết nối này, lưu công ty và quét lại.");
+        if(row.WaitingLink)Note("Đã nhận diện liên kết tra cứu. Chưa tải XML hoặc kiểm tra MST người mua. Để tải, bật “Tải XML và PDF qua liên kết” cho kết nối này, lưu công ty và quét lại.");
         else if(row.NeedsReview)Note(row.Reason,true);
-        if(row.File!=null){
-            Line("Tệp XML",row.File.Hash+".xml");
-            Line("SHA-256",row.File.Hash);
-        }
+        if(row.File!=null&&!row.State.Pair)Note(row.State.Reason,row.State.Review);
         if(row.Data is {} data){
-            Group("Thông tin hóa đơn");
-            Line("Nhà cung cấp",data.Seller);Line("MST người bán",data.SellerTax);
-            Line("MST người mua",data.BuyerTax);Line("Ngày lập",data.Date.ToString("dd/MM/yyyy"));
-            Line("Mẫu và ký hiệu",data.Series);Line("Tính chất",row.Nature);
-            Line("Thanh toán",data.Total?.ToString("#,##0.##")+" "+row.Currency);
-            foreach(var line in data.Items)Line(line.Code+" "+line.Name,$"{line.Quantity} × {line.Price} · {line.Amount} · {line.Tax}");
-            Note("Đã đối chiếu MST và SHA-256. Chưa xác minh chữ ký số.");
-            ActionButton("Mở XML gốc",()=>ShowPurchase(row,true));
+            SheetSub.Text=data.Series+" · "+row.Date.ToString("dd/MM/yyyy");
+            var status=new MailRow(row);
+            var card=new {
+                Badge=new Pair(status.Status,Ink:status.Ink,Fill:status.Tint),PaidLabel=status.Amount+(row.Currency=="VND"?" ₫":""),
+                Source=new{data.Buyer,Row=new{Tax=data.SellerTax}},CustomerTax=data.BuyerTax,SellerName=data.Seller,
+                Serial=data.Series,Day=status.Day,IssueDay="—",Channel=status.Via+" · "+status.Receipt,InvoiceStatus=row.Nature,
+                InvoiceBadge=new Pair(row.Nature),XMLColor="#2168DE",PDFColor="#D51D41",PdfVisible=Visibility.Visible,
+                XMLName="XML gốc",PDFName="PDF của nhà cung cấp",XMLInfo=status.XMLHint,PDFInfo=status.PDFHint
+            };
+            Contents.Children.Add(new ContentControl{Content=card,ContentTemplate=(DataTemplate)FindResource("InvoiceSummary")});
+            Group("Hàng hóa và tiền thuế");
+            Product("Hàng hóa · thuế","SL","Đơn giá","Thành tiền");
+            foreach(var line in data.Items)Product(line.Name+" · "+line.Unit+" · "+line.Tax,
+                DisplayRow.F(line.Quantity),DisplayRow.F(line.Price),DisplayRow.F(line.Amount));
+            Line("Trước thuế",status.Net);Line("Tiền thuế",status.Vat);
         }
         Group("Nguồn nhận");
         foreach(var src in row.Origins){
@@ -233,8 +241,18 @@ public partial class MainWindow {
             if(src.Host!="")Line("Cổng tra cứu",src.Host);
             if(src.DateSource!="")Line("Căn cứ ngày nhận",src.DateSource);
             if(src.Received!=DateTime.MinValue)Line("Ngày thư",src.Received.ToString("dd/MM/yyyy HH:mm"));
-            if(src.Message.Length>=12)Line("Mã đối chiếu thư",src.Message[..12]);
         }
+        int tech=Contents.Children.Count;
+        if(row.File is {} file){
+            Line("SHA-256 XML",file.Hash);Line("Kho XML",plan.Root);
+            if(file.Stored is {} at)Line("Lưu XML",at.ToString("dd/MM/yyyy HH:mm"));
+            if(file.Pdf is {} pdf){
+                Line("SHA-256 PDF",pdf.Digest);Line("Nguồn PDF",pdf.From.Source);Line("Lưu PDF",pdf.Saved.ToString("dd/MM/yyyy HH:mm"));
+            }
+            foreach(var attempt in file.Attempts.AsEnumerable().Reverse())Line(attempt.At.ToString("dd/MM/yyyy HH:mm"),attempt.State);
+        }
+        Note("Kiểm tra định danh và SHA-256 không xác nhận chữ ký số.");
+        Fold(tech,"Thông tin kỹ thuật và lịch sử");
         if(!row.Approved){
             ActionButton("Cấu hình email",ConfigureMail);
             var id=row.Origins.FirstOrDefault()?.ConnectionId;

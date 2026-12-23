@@ -208,7 +208,7 @@ public sealed partial class Store
                 errors.Count>0&&e.Ready?"Gói lỗi":"Chưa vào gói";
             return new CheckedRow(e,i+1,result,zip,part,stamps.GetValueOrDefault(e.Hash,""),
                 e.Hash==""?"":string.Join(", ",Origins(run.Scope.Tax,e.Hash)),attempts){
-                    HasPdf=ApiPdf(run,key)!=null,
+                    HasPdf=SalePdf(run,e)!=null,
                     Facts=TaxFacts.Resolve(run,e,observations.GetValueOrDefault(key),fresh.Contains(e.Hash),Now)
                 };
         }).ToList();

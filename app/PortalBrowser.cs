@@ -22,16 +22,20 @@ public sealed class PortalBrowser : IAsyncDisposable
             }).WaitAsync(token);
     }
 
-    public async Task<byte[]> GetAsync(Portal portal, CancellationToken token)
+    public async Task<byte[]> GetAsync(Portal portal, CancellationToken token, bool pdf = false)
     {
         if (Portal.Identify(portal.Url.AbsoluteUri) is not { } approved || approved.Name != portal.Name)
             throw new InvalidOperationException("Đường dẫn không được hỗ trợ.");
-        await CheckEdgeAsync(token);
+        if(pdf&&approved.Name=="VNPT"){
+            if(portal.Companion is not {} companion||!approved.AllowsPdf(companion))throw new InvalidDataException();
+            approved=approved with{Url=companion};
+        }
+        await CheckEdgeAsync(token).WaitAsync(TimeSpan.FromSeconds(30),token);
         var context = await _browser!.NewContextAsync(new()
         {
             AcceptDownloads = true, ServiceWorkers = ServiceWorkerPolicy.Block,
             Locale = "vi-VN", ViewportSize = new() { Width = 1560, Height = 960 }
-        }).WaitAsync(token);
+        }).WaitAsync(TimeSpan.FromSeconds(15),token);
         try
         {
             await context.RouteAsync("**/*", async route =>
@@ -39,8 +43,8 @@ public sealed class PortalBrowser : IAsyncDisposable
                 var ok = Uri.TryCreate(route.Request.Url, UriKind.Absolute, out var url) && approved.Allows(url);
                 if (ok) await route.ContinueAsync();
                 else await route.AbortAsync();
-            });
-            return await Download(context, approved).WaitAsync(TimeSpan.FromSeconds(60), token);
+            }).WaitAsync(TimeSpan.FromSeconds(10),token);
+            return await Download(context, approved, pdf).WaitAsync(TimeSpan.FromSeconds(60), token);
         }
         finally
         {
@@ -49,12 +53,13 @@ public sealed class PortalBrowser : IAsyncDisposable
         }
     }
 
-    internal async Task<byte[]> Download(IBrowserContext context, Portal site)
+    internal async Task<byte[]> Download(IBrowserContext context, Portal site, bool pdf = false)
     {
         // MISA can download a preview PDF before, or even after, the XML click.
         // Listen on popups too, but only consider files from the explicit selection.
+        var format=pdf?"PDF":"XML";
         var downloads = Channel.CreateBounded<IDownload>(16);
-        int armed = site.Name == "MISA" ? 0 : 1;
+        int armed = site.Name == "MISA" || pdf && site.Name == "eHoaDonDienTu" ? 0 : 1;
         context.Page += (_, p) => p.Download += (_, file) =>
         {
             if (Volatile.Read(ref armed) == 1) downloads.Writer.TryWrite(file);
@@ -66,37 +71,76 @@ public sealed class PortalBrowser : IAsyncDisposable
         {
             var response = await page.GotoAsync(site.Url.AbsoluteUri, new() { WaitUntil = WaitUntilState.DOMContentLoaded, Timeout = 25000 });
             if (response?.Ok != true || !site.Allows(new Uri(page.Url))) throw new InvalidDataException();
-            Step = $"Chọn XML trên {site.Name}";
+            Step = $"Chọn {format} trên {site.Name}";
             switch (site.Name)
             {
                 case "VNPT":
                     // Some browsers render XML in a tab instead of starting a download.
+                    if (pdf) {
+                        var mime=response.Headers.GetValueOrDefault("content-type")??"";
+                        if(mime.Contains("application/pdf",StringComparison.OrdinalIgnoreCase)||
+                           mime.Contains("application/zip",StringComparison.OrdinalIgnoreCase)){
+                            if(!long.TryParse(response.Headers.GetValueOrDefault("content-length"),out var size)||
+                               size is <=0 or >Invoice.PackageLimit)throw new InvalidDataException();
+                            return await response.BodyAsync();
+                        }
+                        if(mime.Contains("xml",StringComparison.OrdinalIgnoreCase))throw new InvalidDataException();
+                        await page.Locator("a[download$='.pdf' i]:visible,button:visible").Filter(new(){
+                            HasTextRegex=new Regex(@"(?:Tải|Download).*\bPDF\b", RegexOptions.IgnoreCase)
+                        }).First.ClickAsync();
+                        break;
+                    }
                     if (response.Headers.GetValueOrDefault("content-type")?.Contains("xml", StringComparison.OrdinalIgnoreCase) == true)
                         return await response.BodyAsync();
                     break;
                 case "MISA":
-                    var xml = await SelectMisa(page);
+                    var xml = await SelectMisa(page,format);
                     Volatile.Write(ref armed, 1);
                     await xml.ClickAsync();
                     break;
                 case "Bkav":
-                    await SelectBkav(page, site);
+                    await SelectBkav(page, site,format);
                     break;
                 case "eHoaDonDienTu":
-                    await page.Locator("a#linkxml:visible").First.ClickAsync();
+                    if(!pdf)await page.Locator("a#linkxml:visible").First.ClickAsync();
+                    else{
+                        // "Tải XML PDF ... hàng loạt" is a software advertisement. The actual
+                        // invoice opens inline in Edge. Request that exact file as a download.
+                        var button=page.Locator("a#linkpdf:visible, a[download$='.pdf' i]:visible");
+                        if(await button.CountAsync()!=0){
+                            Volatile.Write(ref armed,1);
+                            await button.ClickAsync();
+                        }else{
+                            var viewer=page.Locator("a:visible").Filter(new(){
+                                HasTextRegex=new Regex(@"^\s*Xem\s+(?:hóa|hoá)\s+đơn\s*$",RegexOptions.IgnoreCase)
+                            });
+                            var action=await viewer.GetAttributeAsync("onclick");
+                            var file=InvoiceViewer(site,action,await viewer.GetAttributeAsync("href"));
+                            if(file==null)throw new InvalidDataException();
+                            Volatile.Write(ref armed,1);
+                            await page.EvaluateAsync("""
+                                url => {
+                                  const a = document.createElement('a');
+                                  a.href = url;
+                                  a.download = 'invoice.pdf';
+                                  a.click();
+                                }
+                                """,file.AbsoluteUri);
+                        }
+                    }
                     break;
                 case "EasyInvoice":
-                    await page.Locator("button:visible").Filter(new() { HasTextRegex = new Regex(@"Tải\s+(?:tệp\s+)?XML\b", RegexOptions.IgnoreCase) }).First.ClickAsync();
+                    await page.Locator("button:visible").Filter(new() { HasTextRegex = new Regex(@"Tải\s+(?:tệp\s+)?"+format+@"\b", RegexOptions.IgnoreCase) }).First.ClickAsync();
                     break;
                 case "Mắt Bão":
-                    await page.Locator("button[id^='btn_xml_']:visible").First.ClickAsync();
+                    await page.Locator(pdf?"button[id^='btn_pdf_']:visible":"button[id^='btn_xml_']:visible").First.ClickAsync();
                     break;
                 default: throw new InvalidDataException();
             }
         }
         // Chromium aborts the document navigation when VNPT replies with an attachment.
         catch (PlaywrightException e) when (site.Name == "VNPT" && (e.Message.Contains("net::ERR_ABORTED") || e.Message.Contains("Download is starting"))) { }
-        Step = $"Nhận XML từ {site.Name}";
+        Step = $"Nhận {format} từ {site.Name}";
         using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(18));
         var rejected = false;
         try
@@ -109,7 +153,10 @@ public sealed class PortalBrowser : IAsyncDisposable
                     var path = await download.PathAsync().WaitAsync(limit.Token);
                     if (path == null || new FileInfo(path).Length > Invoice.PackageLimit) throw new InvalidDataException();
                     var bytes = await File.ReadAllBytesAsync(path, limit.Token);
-                    if (site.Name != "MISA" || Invoice.Unpack(bytes).Count != 0) return bytes;
+                    if (pdf ? bytes.AsSpan().StartsWith("%PDF-"u8) || bytes.AsSpan().StartsWith("PK"u8)
+                            : site.Name != "MISA" || Invoice.Unpack(bytes).Count != 0) return bytes;
+                    if(pdf&&site.Name=="VNPT"&&Invoice.Unpack(bytes).Count>0)
+                        throw new InvalidDataException("Liên kết VNPT trả XML, chưa thấy PDF.");
                     rejected = true;
                 }
                 catch (Exception e) when (site.Name == "MISA" &&
@@ -119,12 +166,26 @@ public sealed class PortalBrowser : IAsyncDisposable
         }
         catch (OperationCanceledException) when (limit.IsCancellationRequested)
         {
-            if (rejected) throw new InvalidDataException("MISA không trả về XML hóa đơn đọc được.");
+            if (rejected) throw new InvalidDataException($"Cổng không trả về {format} hóa đơn đọc được.");
             throw new TimeoutException();
         }
     }
 
-    static async Task SelectBkav(IPage page, Portal site)
+    internal static Uri? InvoiceViewer(Portal site,string? action,string? href)
+    {
+        if(site.Name!="eHoaDonDienTu"||site.Url.IdnHost!="ehoadondientu.com"||!site.Allows(site.Url))return null;
+        if(!string.IsNullOrWhiteSpace(action)){
+            if(action.Length>8192)return null;
+            var target=Regex.Match(action, """^\s*(?:return\s+)?window\.open\(\s*['"]([^'"\\\s]+)['"]\s*[,)]""");
+            if(!target.Success)return null;
+            href=target.Groups[1].Value;
+        }
+        return href is {Length:>0 and <=8192}&&Uri.TryCreate(site.Url,href,out var file)&&
+            site.Allows(file)&&file.IdnHost==site.Url.IdnHost&&file.Fragment==""&&
+            file.AbsolutePath.Contains("pdf",StringComparison.OrdinalIgnoreCase)?file:null;
+    }
+
+    static async Task SelectBkav(IPage page, Portal site,string format)
     {
         // The dialog has a separate frame. Do not click the XML upload input on the host page.
         for (var attempt = 0; attempt < 40; attempt++)
@@ -135,7 +196,7 @@ public sealed class PortalBrowser : IAsyncDisposable
                 var menu = frame.Locator("#divDownloads #btnDownload:visible");
                 if (await menu.CountAsync() == 0) continue;
                 await menu.First.ClickAsync();
-                await frame.Locator("a#LinkDownXML:visible").First.ClickAsync();
+                await frame.Locator($"a#LinkDown{format}:visible").First.ClickAsync();
                 return;
             }
             await Task.Delay(350);
@@ -143,14 +204,14 @@ public sealed class PortalBrowser : IAsyncDisposable
         throw new TimeoutException();
     }
 
-    async Task<ILocator> SelectMisa(IPage page)
+    async Task<ILocator> SelectMisa(IPage page,string format)
     {
         Step = "Tìm nút Tải hóa đơn";
         var menu = page.GetByText(new Regex(@"^Tải (?:hóa|hoá) đơn$", RegexOptions.IgnoreCase))
             .Filter(new() { Visible = true }).First;
         await menu.HoverAsync();
-        Step = "Chọn định dạng XML";
-        var xml = page.GetByText(new Regex(@"^Tải (?:hóa|hoá) đơn (?:dạng |định dạng )?XML$", RegexOptions.IgnoreCase))
+        Step = "Chọn định dạng "+format;
+        var xml = page.GetByText(new Regex(@"^Tải (?:hóa|hoá) đơn (?:dạng |định dạng )?"+format+"$", RegexOptions.IgnoreCase))
             .Filter(new() { Visible = true }).First;
         try { await xml.WaitForAsync(new() { Timeout = 1800 }); }
         catch (TimeoutException) { await menu.ClickAsync(); }

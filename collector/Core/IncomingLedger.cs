@@ -82,7 +82,11 @@ internal record Delivery(string Box,string Account,string Message,DateTime Recei
 internal record SourceResult(string Id,string Label,string Status,int Read,int Added,bool Error,bool Blocked,string Revision,DateTime? Success);
 internal record ImapStamp(string Connection,string Folder,uint Validity,uint Uid,string Fingerprint,DateTimeOffset? Received,
     string DateSource,string[] Parts,bool Deferred,bool Retry,int FilterVersion=0);
-internal record Purchase(string Hash,string Key,DateOnly Date,List<Delivery> Origins);
+internal record Purchase(string Hash,string Key,DateOnly Date,List<Delivery> Origins) {
+    public PdfReceipt? Pdf {get;set;}
+    public DateTime? Stored {get;set;}
+    public List<PdfAttempt> Attempts {get;init;}=[];
+}
 internal record PendingMail(Delivery Origin,string Reason){
     // Preserve the stored reason from v1 so old pending links can be classified without rewriting history.
     internal const string LinkOff="Tải liên kết đang tắt. Kiểm tra thư hoặc bật trong Cấu hình email.";
@@ -102,6 +106,9 @@ internal sealed class MailRun {
     public int Ignored {get;set;}
     public int Links {get;set;}
     public int Added {get;set;}
+    public int PdfAdded {get;set;}
+    public int Pairs {get;set;}
+    public int FileErrors {get;set;}
     public int Duplicates {get;set;}
     public int Other {get;set;}
     public string State {get;set;}="Gián đoạn";
@@ -111,13 +118,14 @@ internal sealed class MailRun {
     internal int ReviewCount=>Issues.Count(x=>!x.Deferred);
     internal int DeferredCount=>Issues.Where(x=>x.Deferred).Select(x=>x.Origin.LinkHash).Distinct().Count();
     public string Summary=>$"{Read} thư"+(Ignored>0?$" · {Ignored} bỏ qua":"")+$" · {Links} liên kết"+
-        (DeferredCount>0?$" · {DeferredCount} chờ tải":"")+$" · {Added} mới · {Duplicates} trùng · {ReviewCount} cần kiểm tra · {Other} khác MST";
+        (DeferredCount>0?$" · {DeferredCount} chờ tải":"")+$" · {Added} mới · {Duplicates} trùng · {ReviewCount} cần kiểm tra · {Other} khác MST"+(Files.Count==0?"":$" · {PdfAdded} PDF mới · {Math.Max(0,Pairs-PdfAdded)} PDF có sẵn · {Pairs} đủ cặp · {Files.Count-Pairs} thiếu · {FileErrors} lỗi tệp");
 }
 internal record IncomingIndex(string Tax,List<Purchase> Invoices,List<PendingMail> Waiting,List<MailRun> History,int Version=1){
     public HashSet<PortalPermission> PortalPermissions {get;init;}=[];
     public Dictionary<string,ImapStamp> Messages {get;init;}=[];
 }
 internal record PurchaseView(Purchase? File,Delivery[] Origins,ExcelInvoice? Data,string Reason,string Nature,string Currency) {
+    internal FileState State {get;init;}=new(false,false,false,false,"Chưa xác định","Cần đối chiếu thư.");
     public bool Approved=>File!=null&&Data!=null&&Reason=="";
     public bool WaitingLink=>File==null&&Reason==PendingMail.LinkOff&&Origins[0].LinkHash!="";
     public bool NeedsReview=>!Approved&&!WaitingLink;
@@ -162,7 +170,11 @@ internal sealed partial class IncomingLedger : IDisposable {
         }catch{gate.Dispose();throw;}
     }
     public void Dispose()=>gate.Dispose();
-    void Commit()=>Local.Atomic(index,JsonSerializer.SerializeToUtf8Bytes(book));
+    void Commit(){
+        var backup=index+".before-pdf";
+        if(File.Exists(index)&&!File.Exists(backup))Local.Atomic(backup,File.ReadAllBytes(index),false);
+        Local.Atomic(index,JsonSerializer.SerializeToUtf8Bytes(book));
+    }
     internal IReadOnlyDictionary<string,ImapStamp> Messages=>book.Messages;
     // Earlier IMAP scans sometimes recorded only an attachment hash, not the rejection reason, in Parts.
     internal HashSet<string> LegacyCandidates(string connection)=>book.Waiting
@@ -173,7 +185,12 @@ internal sealed partial class IncomingLedger : IDisposable {
         if(book.Messages.Count%32==0)Commit();
     }
     internal void Begin(MailRun run){book.History.Insert(0,run);Commit();}
-    internal void Finish(MailRun run,string state){run.State=state;Commit();}
+    internal void Finish(MailRun run,string state){
+        var affected=book.Invoices.Where(x=>run.Files.Contains(x.Hash)).Select(f=>Status(f)).ToArray();
+        run.Pairs=affected.Count(x=>x.Pair);
+        run.FileErrors=affected.Count(x=>x.Review);
+        run.State=state;Commit();
+    }
     internal void Flag(MailRun run,Delivery src,string reason){
         var issue=new PendingMail(src,reason);
         if(!run.Issues.Contains(issue))run.Issues.Add(issue);
@@ -262,7 +279,7 @@ internal sealed partial class IncomingLedger : IDisposable {
         if(parsed.Key==""){foreach(var src in sources)Flag(run,src,parsed.Reason);return;}
         var digest=Mail.Hash(bytes);
         bool fresh=!hashes.TryGetValue(digest,out var file);
-        file??=new(digest,parsed.Key,parsed.Date,[]);
+        file??=new(digest,parsed.Key,parsed.Date,[]){Stored=DateTime.Now};
         if(file.Key!=parsed.Key||file.Date!=parsed.Date)throw new Stop("Chỉ mục XML không khớp.");
         var normal=Location(file,false);
         var target=fresh?normal:Location(file);
@@ -309,9 +326,9 @@ internal sealed partial class IncomingLedger : IDisposable {
                 .Select(ReportSource).ToArray();
             try{
                 var doc=Inspect(Verified(f),plan.Tax);
-                rows.Add(new(f,origins,doc.Data,keys[f.Key]>1?"Cùng khóa khác nội dung. Đối chiếu các phiên bản.":doc.Reason,doc.Nature,doc.Currency));
+                rows.Add(new(f,origins,doc.Data,keys[f.Key]>1?"Cùng khóa khác nội dung. Đối chiếu các phiên bản.":doc.Reason,doc.Nature,doc.Currency){State=Status(f,true)});
             }catch(Exception ex) when(ex is IOException or UnauthorizedAccessException or Stop){
-                rows.Add(new(f,origins,null,"XML thiếu hoặc đã thay đổi. Kiểm tra bản sao và quét lại.","",""));
+                rows.Add(new(f,origins,null,"XML thiếu hoặc đã thay đổi. Kiểm tra bản sao và quét lại.","",""){State=Status(f,false)});
             }
         }
         AddIssues(rows,(run?.Issues??book.Waiting).Select(x=>x with{Origin=ReportSource(x.Origin)}));

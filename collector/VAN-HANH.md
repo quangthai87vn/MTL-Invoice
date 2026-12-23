@@ -1,12 +1,12 @@
 # Sổ tay vận hành MTL Invoice Collector
 
-**Collector C5 · 5.5.0 · Windows x64 · Viettel API r5.4.1**
+**Collector C5 · 5.6.0 · Windows x64 · Viettel API r5.4.1**
 
 Trước mỗi lượt, kiểm tra tên công ty và mã số thuế (MST) trên thanh trên cùng. Nếu công ty có nhiều chi nhánh, đối chiếu cả ba số sau dấu gạch ngang.
 
 | Việc cần làm | Bắt đầu từ đâu | Kiểm tra trước khi kết thúc |
 | --- | --- | --- |
-| Nhận hóa đơn nhà cung cấp gửi | **Hóa đơn đầu vào → Quét ngay** | MST người mua, hộp thư, ngày nhận và số XML đủ điều kiện |
+| Nhận hóa đơn nhà cung cấp gửi | **Hóa đơn đầu vào → Quét email** | MST người mua, hộp thư, ngày nhận và số XML đủ điều kiện |
 | Tìm thư của một người bán | **Hóa đơn đầu vào → Danh bạ** | Đúng cặp email gửi và MST người bán |
 | Tải hóa đơn công ty đã phát hành | **Hóa đơn đầu ra → Tải hóa đơn** | MST người bán, ngày lập, phạm vi đã xác nhận và cặp XML/PDF |
 | Xử lý chênh lệch | **Cần kiểm tra → Đầu vào** hoặc **Đầu ra** | Mở từng dòng để xem lý do và nguồn chứng từ |
@@ -21,12 +21,12 @@ Nếu đã có dữ liệu, chờ các lượt quét và tải kết thúc. Đó
 
 | Gói nhận được | Cách mở |
 | --- | --- |
-| **MTL.Invoice.Collector-5.5.0-win-x64-Setup.exe** | Chạy bộ cài bằng tài khoản Windows sẽ làm việc. Giữ thư mục chương trình mặc định. Sau khi cài, mở **MTL Invoice Collector** trong menu Start. |
+| **MTL.Invoice.Collector-5.6.0-win-x64-Setup.exe** | Chạy bộ cài bằng tài khoản Windows sẽ làm việc. Giữ thư mục chương trình mặc định. Sau khi cài, mở **MTL Invoice Collector** trong menu Start. |
 | **MTL.Invoice.Collector-win-x64.zip** | Giải nén toàn bộ vào thư mục mới. Chạy `MTL-Collector\MTL.Invoice.Collector.exe`. Giữ nguyên DLL, thư mục `.playwright` và các tệp đi kèm. |
 
 Chọn một trong hai gói. Cả hai đã có .NET. Có thể đối chiếu mã SHA-256 trong PowerShell bằng `Get-FileHash .\MTL.Invoice.Collector-win-x64.zip -Algorithm SHA256`. Thay tên tệp nếu kiểm tra bộ cài và so toàn bộ mã với tệp `.sha256` tương ứng.
 
-Kiểm tra tiêu đề **5.5.0**. Mở **Hướng dẫn → Mở hướng dẫn vận hành** để xem sổ tay ngoại tuyến. Dùng **Ctrl + F** để tìm tên nút. IMAP, API và thao tác mở cổng tra cứu cần Internet. Đọc thư đã đồng bộ trong Thunderbird và mở XML trên máy có thể thực hiện ngoại tuyến.
+Kiểm tra tiêu đề **5.6.0**. Mở **Hướng dẫn → Mở hướng dẫn vận hành** để xem sổ tay ngoại tuyến. Dùng **Ctrl + F** để tìm tên nút. IMAP, API và thao tác mở cổng tra cứu cần Internet. Đọc thư đã đồng bộ trong Thunderbird và mở XML trên máy có thể thực hiện ngoại tuyến.
 
 ### Khi đã có hồ sơ Collector C5
 
@@ -60,7 +60,7 @@ Vào **Hóa đơn đầu vào → Cấu hình email → Thêm hộp thư**. Ch�
 2. Với Google hoặc Microsoft, chọn dịch vụ, nhập Client ID ứng dụng desktop do quản trị viên cấp rồi chọn **Đăng nhập**. Xác nhận đúng tài khoản trong trình duyệt. Quay lại Collector và kiểm tra kết nối.
 3. Chọn **Ghi nhớ trên tài khoản Windows này** nếu muốn dùng lại trên máy cá nhân. Collector dùng DPAPI của tài khoản Windows để bảo vệ thông tin ghi nhớ. Khi không ghi nhớ, phiên sau cần đăng nhập lại.
 4. Bấm **Kiểm tra kết nối**. Chọn INBOX hoặc một thư mục được liệt kê rồi kiểm tra lại. Đặt ngày nhận thư bắt đầu. Mỗi kết nối đọc một thư mục, gồm thư đã đọc và chưa đọc, bỏ qua thư có cờ xóa. Collector mở hộp thư ở chế độ chỉ đọc.
-5. Chọn **Quét thử 20 thư** để xem trước tối đa 20 thư gần nhất trong kỳ. Bước này không mở liên kết hay ghi XML vào kho. Muốn lưu, chọn **Áp dụng kết nối → Lưu công ty**, sau đó **Quét ngay**.
+5. Chọn **Quét thử 20 thư** để xem trước tối đa 20 thư gần nhất trong kỳ. Bước này không mở liên kết hay ghi XML vào kho. Muốn lưu, chọn **Áp dụng kết nối → Lưu công ty**, sau đó **Quét email**.
 
 **Dành cho quản trị viên.** Collector dùng `imap.gmail.com` với phạm vi `https://mail.google.com/` cho Google và `outlook.office365.com` với quyền `IMAP.AccessAsUser.All` cho Microsoft. Ứng dụng desktop Microsoft dùng địa chỉ trả về `http://localhost`. Nếu cấu hình Google yêu cầu client secret, cung cấp qua biến môi trường tiến trình `MTL_GOOGLE_DESKTOP_SECRET` trước khi mở ứng dụng. Không nhập secret vào ô Client ID. Gói cài đặt không kèm thông tin đăng ký OAuth.
 
@@ -68,22 +68,44 @@ Vào **Hóa đơn đầu vào → Cấu hình email → Thêm hộp thư**. Ch�
 
 1. Đồng bộ đầy đủ nội dung INBOX dạng mbox của tài khoản IMAP hoặc POP3 trong Thunderbird. Thư mới chỉ có tiêu đề có thể thiếu tệp đính kèm.
 2. Chọn **Thunderbird trên máy → Tìm lại**, đánh dấu INBOX cần đọc. Nếu một địa chỉ có nhiều hồ sơ, xem tên hồ sơ và đường dẫn trước khi chọn.
-3. Đặt ngày nhận thư sớm nhất. Bấm **Áp dụng kết nối → Lưu công ty** rồi **Quét ngay**. Collector đọc bản trên máy, không yêu cầu mật khẩu Thunderbird.
+3. Đặt ngày nhận thư sớm nhất. Bấm **Áp dụng kết nối → Lưu công ty** rồi **Quét email**. Collector đọc bản trên máy, không yêu cầu mật khẩu Thunderbird.
 
 ### Lịch quét và hộp thư dùng chung
 
-- **Tự quét mỗi 5 phút** mặc định tắt trên hồ sơ mới. Khi bật, giữ ứng dụng mở. Lượt theo lịch xử lý các nguồn bật lịch của từng công ty, lần lượt, sau khi lượt trước kết thúc. **Quét ngay** chỉ xử lý công ty đang chọn.
-- **Tải XML qua liên kết** mặc định bật cho công ty mới. Hồ sơ cũ giữ lựa chọn đã lưu. Tắt riêng ở hộp thư nếu chỉ muốn nhận tệp đính kèm. Cổng mới còn cần cấp quyền trong danh bạ.
+- **Tự quét mỗi 5 phút** mặc định tắt trên hồ sơ mới. Khi bật, giữ ứng dụng mở. Lượt theo lịch xử lý các nguồn bật lịch của từng công ty, lần lượt, sau khi lượt trước kết thúc. **Quét email** chỉ xử lý công ty đang chọn.
+- **Tải XML và PDF qua liên kết** mặc định bật cho công ty mới. Hồ sơ cũ giữ lựa chọn đã lưu. Tắt riêng ở hộp thư nếu chỉ muốn nhận tệp đính kèm. Cổng mới còn cần cấp quyền trong danh bạ.
 - Nếu nhiều công ty dùng chung một hộp thư, thêm và xác nhận nguồn ở từng hồ sơ. Collector kiểm tra MST người mua riêng cho từng công ty.
 - Nếu cùng hộp thư được đọc cả qua IMAP và Thunderbird, dùng **Gộp báo cáo với hộp thư đã xác nhận** cho nguồn thứ hai sau khi xác minh. Việc gộp ảnh hưởng báo cáo riêng theo hộp thư. Cùng một XML chỉ được tính một lần trong báo cáo tổng công ty.
 - **Tạm dừng**, **Bật lại**, **Quên đăng nhập** và **Gỡ** có hiệu lực sau khi lưu công ty. XML và lịch sử đã lưu được giữ lại.
 
 ## Quét và kiểm tra đầu vào
 
-1. Chọn **Hóa đơn đầu vào → Quét ngay**. Khi có nhiều kết nối, chọn một nguồn hoặc tất cả kết nối đang bật.
+1. Chọn **Hóa đơn đầu vào → Quét email**. Khi có nhiều kết nối, chọn một nguồn hoặc tất cả kết nối đang bật.
 2. Mở **Kết quả quét**. Xem từng nguồn, số thư đã đọc, XML mới và lỗi. Một nguồn lỗi vẫn có thể đi kèm kết quả thành công từ nguồn khác.
-3. Chọn **Tất cả**, **Đã lưu**, **Cần kiểm tra** hoặc **Chờ tải**. Lọc theo hộp thư, cách đọc, ngày, số hóa đơn, nhà cung cấp hoặc hàng hóa. Mở dòng bằng chuột hoặc Enter để xem **Nguồn nhận**, ngày thư, người gửi, cổng tra cứu và lý do. Nhấn Esc để đóng.
+3. Chọn **Tất cả hóa đơn**, **Đủ tệp**, **Thiếu tệp**, **Cần kiểm tra** hoặc **Chờ tải**. Lọc theo hộp thư, cách đọc, ngày, số hóa đơn, nhà cung cấp hoặc hàng hóa. Mở dòng bằng chuột hoặc Enter để xem **Nguồn nhận**, ngày thư, người gửi, cổng tra cứu và lý do. Nhấn Esc để đóng.
 4. Muốn xem một lần chạy, vào **Lịch sử thu thập → Xem kết quả**. Bấm **Toàn kho** để trở lại sổ. Lịch sử giữ kết quả của lần chạy, việc mở lại XML sẽ kiểm tra tệp hiện có.
+
+### Đọc hai sổ và tải bù
+
+Trước khi bấm **Tải bù**, kiểm tra công ty, MST và chiều hóa đơn ở đầu màn hình. Sổ đầu vào lấy dữ liệu từ kho mua vào hoặc lượt quét đang xem. Sổ đầu ra lấy dữ liệu từ lượt thu thập đã chọn. Bấm **Đối soát Viettel** để xem bảng mở rộng, trạng thái phát hành, CQT và 04SS. Bấm **Sổ gọn** để trở về.
+
+- **Tất cả hóa đơn** chỉ tính dòng đã nhận diện. Thư chưa có hóa đơn nằm ở **Cần kiểm tra** hoặc **Chờ tải**. Một hóa đơn đủ hai tệp vẫn có thể cần đối chiếu nghiệp vụ.
+- Số trên các tab áp dụng bộ lọc hiện tại. Bốn chỉ số tính theo tab đang mở, trên mọi trang. Chọn dòng chỉ thay đổi phạm vi thao tác. Tiền mua vào theo điều kiện Excel. Tổng đầu ra theo danh sách có thể gồm cả chứng từ bị thay thế. Đủ tệp trên các dòng hiện có chưa xác nhận đã lấy đủ kỳ.
+- Bấm **XML** hay **PDF** có màu để mở bản gốc trên máy. Nút viền đứt cho biết tệp chưa sẵn sàng. Xem lý do khi trỏ chuột hoặc mở chi tiết. **Trước**, **Sau** chuyển qua các trang. **Esc** đóng chi tiết. Tên, vị trí trong ZIP và thứ tự đính kèm không đủ để ghép PDF. Kiểm tra tệp không thay thế việc kiểm tra chữ ký số.
+
+1. Với kho cũ, bấm **Tải bù** rồi **Kiểm kê tệp đính kèm · Không dùng mạng** để tìm bản PDF trong đúng thư Thunderbird. Bỏ lọc để kiểm kê toàn kho. Kiểm kê ngoại tuyến bỏ qua IMAP và cổng từ xa. Không cần đặt lại ngày quét.
+2. Chọn **Thiếu tệp**, lọc hoặc đánh dấu các dòng cần xử lý. Nếu không chọn, Collector dùng mọi trang đang lọc. **Tải bù (n)** đếm tệp còn có nguồn để thử. Đối chiếu số XML, PDF, số chưa có nguồn và số cần kiểm tra trong bản xem trước.
+3. Bấm **Tiếp tục** để đọc lại đúng nguồn. Kiểm tra kết nối IMAP hoặc đồng bộ INBOX Thunderbird trước. Đối với đầu ra Viettel, giữ đúng hồ sơ và lượt tải. Bấm **Hủy** để dừng. Khi tiếp tục, mở lại **Tải bù** để tính lại phần còn thiếu. Tệp đã lưu và còn khớp được sử dụng lại.
+4. Đối chiếu kết quả với bộ lọc cũ. Nếu thiếu quyền cổng, mở **Danh bạ → Cổng tra cứu**, xác minh người gửi và địa chỉ trước khi quyết định. Với CAPTCHA, phiên hết hạn, liên kết hỏng hoặc PDF không nhận diện được, kiểm tra thư gốc và đề nghị bên bán gửi lại cặp gốc nếu cần.
+
+| Trạng thái | Cách xử lý |
+| --- | --- |
+| Chưa kiểm tra PDF | Kiểm kê nguồn cũ. Trạng thái này chưa cho biết nhà cung cấp có gửi PDF hay không. |
+| Chỉ có XML | Thư đã kiểm tra chỉ có XML. Chờ nguồn mới hoặc yêu cầu người bán gửi bổ sung. |
+| Thiếu XML hoặc Thiếu PDF | Kiểm tra nguồn và quyền, xem trước rồi tải bù. Với Web hay tệp, dùng lại nguồn gốc. Có thể chọn cặp XML và PDF trong cùng lượt nhập. |
+| Cần kiểm tra hoặc Lỗi PDF | Mở chi tiết, so MST, mẫu, ký hiệu, số và bản XML. Giữ tệp lỗi để đối chiếu. PDF không xác định được duy nhất không được tính đủ cặp. |
+
+Khi nâng cấp từ 5.5, thoát Collector và sao lưu cả thư mục dữ liệu từng công ty cùng cấu hình Windows như phần **Sao lưu và chuyển máy**. Chỉ mục đầu vào cũ có bản dự phòng `incoming-v1.json.before-pdf` ở lần ghi đầu. Muốn quay lại, đóng ứng dụng, giữ riêng bản mới rồi phục hồi đồng bộ bản sao kho và cấu hình trước khi mở lại phiên bản cũ. Một mình chỉ mục dự phòng không khôi phục được các tệp.
 
 ### Chọn đúng ngày
 
@@ -97,10 +119,10 @@ Ví dụ, hóa đơn lập 31/03 nhưng thư đến 02/04. Để tìm chứng t�
 | --- | --- |
 | Thư đã quét | Số thư đã xử lý trong lượt. IMAP thường chỉ lấy nội dung thư mới, thư cần thử lại hoặc cần bổ sung thông tin. Thunderbird có thể đọc lại cùng thư trong kỳ. |
 | XML mới và trùng | Một thư có thể chứa nhiều XML. Cùng nội dung đến nhiều lần được ghi nhận thêm nguồn, vẫn chỉ có một bản XML trong kho. |
-| Hóa đơn đã lưu | Số XML đủ điều kiện xuất theo bộ lọc trên tất cả các trang. XML còn vấn đề vẫn có thể đang được giữ trong kho. |
+| Hóa đơn | Số chứng từ đã nhận diện trong tab và bộ lọc, tính mọi trang. XML còn vấn đề vẫn có thể đang được giữ trong kho. |
 | Cần kiểm tra | Thư nghi có hóa đơn, lỗi nguồn hoặc XML cần đối chiếu. Mở từng dòng để biết bước xử lý. |
 | Chờ tải | Liên kết đã nhận diện ở hộp thư đang tắt tải XML. Cùng một liên kết được gom lại. |
-| Tổng tiền mua vào | Chỉ cộng các hóa đơn đủ điều kiện bằng VND trong phạm vi đang lọc. |
+| Tổng theo bộ lọc | Chỉ cộng các hóa đơn đủ điều kiện bằng VND trong phạm vi đang lọc. |
 
 **Ví dụ đối chiếu.** Hai thư gửi lại cùng một XML, một thư khác có ZIP chứa hai XML mới. Nếu cả ba hóa đơn đều đủ điều kiện thì Excel có ba dòng hóa đơn dù đã nhận bốn lượt XML. Nếu một XML thiếu đơn vị tiền tệ, chỉ hai dòng được cộng vào báo cáo. Kiểm tra XML còn lại trong **Cần kiểm tra**.
 
@@ -124,12 +146,12 @@ Sau nâng cấp, quét lại khoảng ngày có thư gốc để bổ sung ngư�
 
 ### Duyệt cổng tra cứu
 
-- Liên kết nhận diện sẵn từ MISA, Bkav, Mắt Bão, VNPT, EasyInvoice và eHoaDonDienTu theo lựa chọn **Tải XML qua liên kết** của hộp thư.
+- Liên kết nhận diện sẵn từ MISA, Bkav, Mắt Bão, VNPT, EasyInvoice và eHoaDonDienTu theo lựa chọn **Tải XML và PDF qua liên kết** của hộp thư.
 - Tên miền mới có dấu hiệu tra cứu được ghi nhận để xem xét. Nếu XML đã đính kèm, có thể thấy tên miền trong danh bạ với **Chờ xử lý** bằng 0. Trường hợp này chưa cần cấp quyền để lấy tệp đó.
 
 1. Mở **Danh bạ → Cổng tra cứu**. Kiểm tra tên miền đầy đủ và email gửi với bên bán qua kênh liên hệ đã biết. Nếu chưa chắc chắn, giữ trạng thái **Chưa cho phép**.
 2. Chọn đúng dòng, bấm **Cho phép** và kiểm tra lại MST, email, tên miền trong hộp xác nhận. Quyền chỉ áp dụng cho cặp này ở công ty hiện tại. Địa chỉ khác hoặc tên miền con khác cần xét riêng.
-3. Bật **Tải XML qua liên kết** trên đúng kết nối và lưu công ty nếu cần. Chọn **Quét lại** trong danh bạ để xử lý các nguồn đang bật, hoặc **Quét ngay** để chọn nguồn. Kiểm tra số dòng còn chờ và mở XML nhận được.
+3. Bật **Tải XML và PDF qua liên kết** trên đúng kết nối và lưu công ty nếu cần. Chọn **Quét lại** trong danh bạ để xử lý các nguồn đang bật, hoặc **Quét email** để chọn nguồn. Kiểm tra số dòng còn chờ và mở XML nhận được.
 4. Chọn **Rút quyền** khi không còn sử dụng cổng đó. Các XML đã lưu vẫn được giữ.
 
 Cổng mới cần HTTPS. Collector có thể nhận XML, ZIP hoặc trang có một liên kết XML rõ ràng trên cùng tên miền. Nếu cổng yêu cầu đăng nhập, CAPTCHA, JavaScript, chuyển hướng, đổi tên miền hoặc chỉ có IPv6, hãy kiểm tra thư gốc và đề nghị người bán gửi XML. Chỉ mục lưu tên miền và mã băm liên kết, không lưu toàn bộ URL tra cứu.

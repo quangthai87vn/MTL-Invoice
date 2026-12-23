@@ -137,31 +137,32 @@ partial class Program
         await CheckFlatFilters(root+"-flat",html);
         using var db=new Store(root);
         var s=Viet with{Mode="Web",From=new(2026,5,12),To=new(2026,5,12)};
-        await using var v=await Viettel.Simulate(html);
-        await v.Page.ExposeFunctionAsync("make",()=>Convert.ToBase64String(Original(1)));
-        // Local intercepts only. A pre-login denial is distinct from a refusal during collection.
-        await v.Page.RouteAsync("**/mock-status/*",r=>r.FulfillAsync(new(){Status=int.Parse(r.Request.Url.Split('/').Last()),Body="mock"}));
-        await v.Page.EvaluateAsync("async()=>{await fetch('/mock-status/403')}");
-        var w=new Workflow(db,v);
-        await Block(()=>v.Guard(s with{Tax="0000000001"}),"issued supplier tax");
-        var list=await w.Collect(s,new(ListOnly:true),null,default);
-        var row=db.Rows(list.Id).Single();
-        Check(row.Key==Sale(1).Key&&row.Date==s.From&&list.Note.Contains("ngày phát hành")&&
-            await v.Page.EvaluateAsync<bool>("sent===0&&queries===2&&other===0"),"issued compact list");
-        var done=await w.Collect(s,new(),null,default);
-        Check(db.Check(done).Single().Ready&&Packages.Verify(Folder(db,done))==1&&
-            await v.Page.EvaluateAsync<bool>("sent===1&&other===0"),"issued download");
-        var page=await v.ReadPage(s,"viettel",1,"",default);
-        await v.Page.EvaluateAsync("document.querySelector('select').selectedIndex=0");
-        await Block(()=>v.Download(s,page,[row],default),"issued date basis changed");
-        await v.Page.EvaluateAsync("document.querySelector('select').selectedIndex=1;document.querySelector('td button').title='Điều chỉnh'");
-        await Block(()=>v.Download(s,page,[row],default),"issued unrelated icon");
-        await v.Page.EvaluateAsync("document.querySelector('td button').title='';document.querySelector('#seller').textContent='0000000001-002'");
-        await Block(()=>v.Download(s,page,[row],default),"issued detail seller");
-        Check(await v.Page.EvaluateAsync<bool>("sent===1&&other===0"),"issued no stray action");
-        v.Bind(db,done);
-        await v.Page.EvaluateAsync("async()=>{await fetch('/mock-status/403')}");
-        await Block(()=>v.Guard(s),"issued active 403");
+        await using(var v=await Viettel.Simulate(html)){
+            await v.Page.ExposeFunctionAsync("make",()=>Convert.ToBase64String(Original(1)));
+            // Local intercepts only. A pre-login denial is distinct from a refusal during collection.
+            await v.Page.RouteAsync("**/mock-status/*",r=>r.FulfillAsync(new(){Status=int.Parse(r.Request.Url.Split('/').Last()),Body="mock"}));
+            await v.Page.EvaluateAsync("async()=>{await fetch('/mock-status/403')}");
+            var w=new Workflow(db,v);
+            await Block(()=>v.Guard(s with{Tax="0000000001"}),"issued supplier tax");
+            var list=await w.Collect(s,new(ListOnly:true),null,default);
+            var row=db.Rows(list.Id).Single();
+            Check(row.Key==Sale(1).Key&&row.Date==s.From&&list.Note.Contains("ngày phát hành")&&
+                await v.Page.EvaluateAsync<bool>("sent===0&&queries===2&&other===0"),"issued compact list");
+            var done=await w.Collect(s,new(),null,default);
+            Check(db.Check(done).Single().Ready&&Packages.Verify(Folder(db,done))==1&&
+                await v.Page.EvaluateAsync<bool>("sent===1&&other===0"),"issued download");
+            var page=await v.ReadPage(s,"viettel",1,"",default);
+            await v.Page.EvaluateAsync("document.querySelector('select').selectedIndex=0");
+            await Block(()=>v.Download(s,page,[row],default),"issued date basis changed");
+            await v.Page.EvaluateAsync("document.querySelector('select').selectedIndex=1;document.querySelector('td button').title='Điều chỉnh'");
+            await Block(()=>v.Download(s,page,[row],default),"issued unrelated icon");
+            await v.Page.EvaluateAsync("document.querySelector('td button').title='';document.querySelector('#seller').textContent='0000000001-002'");
+            await Block(()=>v.Download(s,page,[row],default),"issued detail seller");
+            Check(await v.Page.EvaluateAsync<bool>("sent===1&&other===0"),"issued no stray action");
+            v.Bind(db,done);
+            await v.Page.EvaluateAsync("async()=>{await fetch('/mock-status/403')}");
+            await Block(()=>v.Guard(s),"issued active 403");
+        }
         await using var paused=await Viettel.Simulate(html);
         await paused.Page.RouteAsync("**/mock-limit",r=>r.FulfillAsync(new(){Status=429,Body="mock"}));
         await paused.Page.EvaluateAsync("async()=>{await fetch('/mock-limit')}");

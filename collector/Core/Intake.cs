@@ -136,6 +136,7 @@ public sealed partial class Store
             }else Accept(run,item,selected,attempt);
         }
         if(packed&&archive){
+            if(run.Scope.Mode=="Web")SaveSalesPdfs(run,chunks.Select(c=>c.Data));
             var hash=Files.Sha(data);
             var rel=Path.Combine(run.Scope.Provider,run.Scope.Tax,"Goi-goc",hash+".bin");
             if(!File.Exists(Full(rel)))Files.Atomic(Full(rel),data);
@@ -153,9 +154,21 @@ public sealed partial class Store
                 if(expected.Count==0 || expected.Values.Any(r=>!r.Valid||!s.Includes(r)))throw new Stop("Bảng kê trống hoặc ngoài kỳ, sai MST, mẫu hoặc ký hiệu.");
                 Expect(run.Id,expected.Values);
             }
+            var pdfs=new List<byte[]>();
+            long budget=Files.SourceMax;
             foreach(var file in paths){
                 ct.ThrowIfCancellationRequested();
-                try{Receive(run,Files.Read(file),expected);}
+                try{
+                    var bytes=Files.Read(file);
+                    if(!Files.Pdf(bytes))Receive(run,bytes,expected);
+                    if(Files.Zip(bytes)||Files.Pdf(bytes)){
+                        foreach(var part in InvoicePdf.Parts(bytes)){
+                            if((budget-=part.Length)<0)throw new Stop("Quá nhiều PDF. Chọn theo từng lô nhỏ hơn.");
+                            pdfs.Add(part);
+                        }
+                    }
+                }
+                catch(Exception ex) when(ex is InvalidDataException or NotSupportedException){Log(run.Id,"","","Không đọc được tệp đính kèm.");}
                 catch(Stop e){Log(run.Id,"","",e.Message);}
             }
             int read=Receipts(run.Id).Where(x=>x.Key!=""&&x.Hash!="").Select(r=>r.Key).Distinct().Count();
@@ -165,6 +178,7 @@ public sealed partial class Store
                     .Select(d=>origins[d.Hash] is Row known && known.Date==d.Bill!.Identity.Date?known:d.Bill!.Identity);
                 Expect(run.Id,existing);
             }
+            if(budget>=0)SaveSalesPdfs(run,pdfs,ct);
             var note=expected==null?$"Đã đọc {read} hóa đơn từ tệp • Chưa đối chiếu toàn kỳ":
                 $"Đã đọc {read} hóa đơn từ tệp • Đối chiếu {expected.Count} khóa trong danh sách đã chọn";
             State(run.Id,"Tệp trên máy",note,expected!=null);

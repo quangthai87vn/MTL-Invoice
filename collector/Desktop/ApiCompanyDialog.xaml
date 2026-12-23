@@ -120,7 +120,7 @@
      <ComboBox Name="JoinBox" Style="{StaticResource Picker}" Height="36"/>
      <DockPanel Margin="0,12,0,2"><CheckBox DockPanel.Dock="Right" Name="TurnOn" AutomationProperties.Name="Bật kết nối" Style="{StaticResource ToggleMail}"/><TextBlock Text="Bật kết nối" FontWeight="SemiBold"/></DockPanel>
      <DockPanel Margin="0,10,0,14"><CheckBox DockPanel.Dock="Right" Name="AutoMail" AutomationProperties.Name="Tự quét mỗi 5 phút" Style="{StaticResource ToggleMail}"/><StackPanel><TextBlock Text="Tự quét mỗi 5 phút" FontWeight="SemiBold"/><TextBlock Text="Bắt đầu sau lượt trước 5 phút khi ứng dụng đang mở." Style="{StaticResource Caption}"/></StackPanel></DockPanel>
-     <DockPanel><CheckBox DockPanel.Dock="Right" Name="LinkMail" AutomationProperties.Name="Tải XML qua liên kết" Style="{StaticResource ToggleMail}"/><StackPanel><TextBlock Text="Tải XML qua liên kết" FontWeight="SemiBold"/><TextBlock Text="Ưu tiên tệp đính kèm. Khi bật, tự lấy XML từ cổng tra cứu được hỗ trợ." Style="{StaticResource Caption}"/></StackPanel></DockPanel>
+     <DockPanel><CheckBox DockPanel.Dock="Right" Name="LinkMail" AutomationProperties.Name="Tải XML và PDF qua liên kết" Style="{StaticResource ToggleMail}"/><StackPanel><TextBlock Text="Tải XML và PDF qua liên kết" FontWeight="SemiBold"/><TextBlock Text="Ưu tiên tệp đính kèm. Khi bật, tìm tệp còn thiếu trên cổng được phép." Style="{StaticResource Caption}"/></StackPanel></DockPanel>
       <Button Click="ApplyBox" Name="ApplyConnection" Margin="0,16,0,0" HorizontalAlignment="Left" Style="{StaticResource Primary}" Content="Áp dụng kết nối"/>
      </StackPanel>
      <Border Height="1" Margin="0,16" Background="{StaticResource Line}"/>

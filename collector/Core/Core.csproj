@@ -3,6 +3,7 @@
   <ItemGroup>
     <Compile Include="../../app/InvoiceSheets.cs;../../app/InvoiceItems.cs" LinkBase="Excel" />
     <Compile Include="../../app/Mail.cs;../../app/Invoice.cs;../../app/PortalBrowser.cs;../../app/Sync.cs;../../app/InvoiceFilter.cs;../../app/InvoiceWorkbook.cs;../../app/MailboxWorkbook.cs" LinkBase="Inbound" />
+    <PackageReference Include="PdfPig" Version="0.1.16" />
     <PackageReference Include="MimeKit" Version="5.1.1" />
     <PackageReference Include="MailKit" Version="5.1.1" />
     <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.0.16" />

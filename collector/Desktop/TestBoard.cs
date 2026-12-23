@@ -34,7 +34,8 @@ public partial class MainWindow
     }
 
     async Task TestIssuedBoard(){
-        if(!smoke||report==null||!portal)throw new Exception("Viettel issued default");
+        if(!smoke||report==null||!portal)throw new Exception("Viettel issued data");
+        legacyBoard=true;BookVisibility();
         var w=Width;var h=Height;searchPinned=true;
         PageSize.SelectedIndex=1;page=2;DrawPage();
         var values=Results.Items.OfType<DisplayRow>().ToArray();
@@ -95,7 +96,7 @@ public partial class MainWindow
         if(filtered.Count!=4)throw new Exception("missing items");
         Go(ViewId.Sales);
         var oldWidth=Width;var oldHeight=Height;
-        foreach(var (w,h,dpi) in new[]{(1366,768,1d),(1440,900,1d),(1920,1080,1d),(1366,768,1.25d),(1366,768,1.5d)}){
+        foreach(var (w,h,dpi) in new[]{(1366,768,1d),(1440,900,1d),(1920,1080,1d),(1920,1080,1.25d),(1920,1080,1.5d),(1366,768,1.25d),(1366,768,1.5d)}){
             var dir=Directory.CreateDirectory(Path.Combine(output,"wpf-"+Math.Round(w/dpi))).FullName;
             async Task Capture(string name,FrameworkElement? child=null){
                 await Task.Delay(245);Surface.UpdateLayout();
@@ -119,7 +120,12 @@ public partial class MainWindow
             }
             Width=w/dpi+ActualWidth-Surface.ActualWidth;Height=h/dpi+ActualHeight-Surface.ActualHeight;
             await Task.Delay(175);
-            Go(ViewId.Sales);SwitchMode(this,new());page=1;DrawPage();Scroller()?.ScrollToTop();
+            Go(ViewId.Sales);BackToBook(this,new());
+            await Capture("compact-sales");
+            if(showSearch||!SellHost.IsVisible||outbox.Value0.Text!="56"||outbox.Value1.Text!="52"||outbox.Value2.Text!="4")
+                throw new Exception("compact totals or second search");
+            Detail(outbox,outbox.VisibleRows[0]);await Capture("compact-detail");ClosePane(this,new());
+            legacyBoard=true;BookVisibility();SwitchMode(this,new());page=1;DrawPage();Scroller()?.ScrollToTop();
             if(!Service.IsVisible||!RangeButton.IsVisible||!RangeLabel.IsVisible)throw new Exception("status / date range hidden");
             await Capture("ledger");
             Go(ViewId.Download);await Capture("download");
@@ -218,6 +224,7 @@ public partial class MainWindow
 
     async Task TestBoard(string sample)
     {
+        legacyBoard=true;BookVisibility();
         string dir=Path.Combine(sample,"board");
         if(!smoke||!File.Exists(Path.Combine(dir,"source.json")))return;
         var rows=JsonSerializer.Deserialize<Row[]>(File.ReadAllBytes(Path.Combine(dir,"source.json")))!;

@@ -45,7 +45,7 @@ if(!$SkipChecks){
 Invoke-CollectorDotnet restore Desktop --locked-mode -r win-x64 '-p:SelfContained=true'
 $isolated="bin/portable-"+(Split-Path $release -Leaf)+"/"
 Invoke-CollectorDotnet publish Desktop "-p:BaseOutputPath=$isolated" -r win-x64 --self-contained true -c Release --no-restore '-p:DebugType=None' '-p:DebugSymbols=false' -o $publish
-foreach($file in 'MTL.Invoice.Collector.exe','Microsoft.Playwright.dll','MailKit.dll','MimeKit.Core.dll','MimeKit.Cryptography.dll','Microsoft.Identity.Client.dll','Google.Apis.Auth.dll','HtmlAgilityPack.dll','.playwright/node/win32_x64/node.exe','.playwright/package/cli.js','Microsoft.Data.Sqlite.dll','e_sqlite3.dll','coreclr.dll','PresentationFramework.dll'){
+foreach($file in 'MTL.Invoice.Collector.exe','Microsoft.Playwright.dll','UglyToad.PdfPig.dll','MailKit.dll','MimeKit.Core.dll','MimeKit.Cryptography.dll','Microsoft.Identity.Client.dll','Google.Apis.Auth.dll','HtmlAgilityPack.dll','.playwright/node/win32_x64/node.exe','.playwright/package/cli.js','Microsoft.Data.Sqlite.dll','e_sqlite3.dll','coreclr.dll','PresentationFramework.dll'){
     if(!(Test-Path -LiteralPath "$publish/$file" -PathType Leaf)){throw "Missing $file"}
 }
 foreach($item in 'VAN-HANH.md','HUONG-DAN.md','C5.md','DOI-CHIEU.md','XUAT-EXCEL.md','Cai-Chromium.cmd','Kiem-tra-goi.cmd'){Copy-Item -LiteralPath $item -Destination $publish}
@@ -80,8 +80,10 @@ if(!$SkipChecks){
 $before=Get-Date
 Invoke-CollectorTest $exe '--smoke'
 if(!$SkipChecks){
-    foreach($size in '1366','1093','911'){
-        foreach($state in 'download','annual','thirteen','opaque','confirm'){
+    foreach($size in '1366','1093','911','1920','1536','1280'){
+        $states=@('compact-sales','compact-detail','download')
+        if($size -in '1366','1093','911'){$states+=@('annual','thirteen','opaque','confirm')}
+        foreach($state in $states){
             if(!(Test-Path -LiteralPath "$release/Kiem-thu-API/wpf-$size/$state.png")){throw "Missing API screen $size $state"}
         }
     }
@@ -93,8 +95,8 @@ if(!$SkipChecks){
     foreach($name in 'issued-2740.png','issued-1366.png','issued-910.png','doi-chieu.png','viettel.png','chi-tiet.png','xuat-excel.png','viettel-api.png','normal-AuditTab.png','normal-WebTab.png','small-AuditTab.png','small-WebTab.png','directory-1366.png','sites-1366.png','layout.txt'){
         Copy-Item -LiteralPath (Join-Path $smoke.FullName $name) -Destination $screens
     }
-    foreach($size in '1366','1920','1093','911'){
-        foreach($group in 'incoming','email','imap','thunderbird'){
+    foreach($size in '1366','1920','1093','911','1536','1280'){
+        foreach($group in 'incoming','purchase','repair','email','imap','thunderbird'){
             Copy-Item -LiteralPath (Join-Path $smoke.FullName "$group-$size.png") -Destination $screens
         }
     }

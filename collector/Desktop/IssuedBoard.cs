@@ -55,7 +55,7 @@ internal sealed partial class DisplayRow
 public partial class MainWindow
 {
     bool portal,showSearch,searchPinned;
-    bool RoomForSearch=>Surface.ActualWidth>=1720&&Surface.ActualHeight>=960;
+    bool RoomForSearch=>false;
     bool HasPortal=>report?.Run.Scope is {Provider:"VIETTEL",Mode:"Api" or "Web"};
     // Names correspond to the visible fields of the issued-invoices grid.
     // Widths are minima. On a narrow display the default view keeps the essentials.

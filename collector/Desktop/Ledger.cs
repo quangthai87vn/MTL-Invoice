@@ -78,13 +78,19 @@ public partial class MainWindow
             return (await Task.Run(()=>DB.ExportCopies(c,id,ct))).ToString();});
     }
     void OpenDocument(object sender,RoutedEventArgs e){
+        if(detailView is {} view&&detailItem is {} current&&sender is Button action){
+            var format=(string)action.Tag;
+            if(format=="PDF"?!current.Files.Pdf:!current.Files.Xml)ClosePane(this,e);
+            Safe(()=>FileClick(view,current,format));return;
+        }
         if(sender is Button {DataContext:DisplayRow row} b)Safe(()=>ShowFile(row.Source,b.Tag as string=="PDF"));
     }
     void ShowFile(CheckedRow row,bool pdf){
         if(report==null||!report.Items.Contains(row))throw new Stop("Chọn hóa đơn trong lượt đang mở.");
         var entry=row.Entry;
-        string? file=pdf?DB.ApiPdf(report.Run,row.Row.Key):entry.Verified&&DB.Intact(entry.Path,entry.Hash)?DB.Full(entry.Path):null;
-        if(file==null){OpenDetail(row);return;}
+        string? file=pdf?DB.SalePdf(report.Run,entry):entry.Verified&&DB.Intact(entry.Path,entry.Hash)?DB.Full(entry.Path):null;
+        if(file==null){throw new Stop("Tệp bị thiếu hoặc đã đổi. Kiểm tra kho và tải bù.");}
+        if(!pdf&&Reader.Parse(Files.Read(file,Files.XmlMax)).Identity.Key!=row.Row.Key)throw new Stop("XML không khớp với hóa đơn.");
         Process.Start(new ProcessStartInfo(file){UseShellExecute=true});
     }
 }

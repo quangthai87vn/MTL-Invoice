@@ -46,8 +46,8 @@ internal static class NewPortal {
             if(Regex.IsMatch(u.IdnHost,@"(?:^|\.)(?:meinvoice\.vn|ehoadon\.vn|matbao\.in|ehoadondientu\.com|easyinvoice\.com\.vn|vnpt-invoice\.com\.vn)\."))continue;
             string path=u.AbsolutePath.ToLowerInvariant();
             string hint=Regex.Replace(Mail.Plain(label[..Math.Min(300,label.Length)]),@"\s+"," ");
-            if(path.EndsWith(".pdf")||Regex.IsMatch(path+" "+hint,"unsubscribe|optout|logout|huy dang ky|quang cao|khuyen mai|tracking"))continue;
-            bool explicitLink=Regex.IsMatch(hint,@"(?:tra cuu|tai|xem|download|view).{0,30}(?:hoa don|invoice|xml|hddt)");
+            if(Regex.IsMatch(path+" "+hint,"unsubscribe|optout|logout|huy dang ky|quang cao|khuyen mai|tracking"))continue;
+            bool explicitLink=Regex.IsMatch(hint,@"(?:tra cuu|tai|xem|download|view).{0,30}(?:hoa don|invoice|xml|pdf|hddt)");
             bool route=Regex.IsMatch(u.IdnHost+path,@"hoa[-_]?don|invoice|tra[-_]?cuu|hddt|\.xml$");
             bool specific=u.Query.Length>1||u.Fragment.Length>1||Regex.IsMatch(path,@"\d|\.xml$|/[\w-]{8,}/?$");
             bool familiar=seenHost(u.IdnHost)||known&&Regex.IsMatch(path,"download|document|lookup|view");
@@ -78,15 +78,15 @@ internal static class NewPortal {
             return new NetworkStream(socket,true);
         }catch{socket.Dispose();throw;}
     }
-    internal static async Task<byte[]> Download(Portal site,CancellationToken token){
+    internal static async Task<byte[]> Download(Portal site,CancellationToken token,bool pdf=false){
         using var handler=new SocketsHttpHandler{UseProxy=false,UseCookies=false,AllowAutoRedirect=false,ConnectCallback=Connect,
             ConnectTimeout=TimeSpan.FromSeconds(12),MaxResponseHeadersLength=48};
         using var http=new HttpClient(handler);
         using var timeout=CancellationTokenSource.CreateLinkedTokenSource(token);
         timeout.CancelAfter(TimeSpan.FromSeconds(35));
-        return await Read(site.Url,http,timeout.Token);
+        return await Read(site.Url,http,timeout.Token,pdf);
     }
-    internal static async Task<byte[]> Read(Uri initial,HttpClient http,CancellationToken token){
+    internal static async Task<byte[]> Read(Uri initial,HttpClient http,CancellationToken token,bool pdf=false){
         if(!Valid(initial))throw new InvalidDataException();
         var current=initial;
         for(int step=0;step<2;step++){
@@ -98,9 +98,9 @@ internal static class NewPortal {
             int n;
             while((n=await stream.ReadAsync(block,token))>0)buffer.Write(block,0,n);
             var data=buffer.ToArray();
-            if(Invoice.Unpack(data).Count>0)return data;
+            if(pdf?InvoicePdf.Parts(data).Count>0:Invoice.Unpack(data).Count>0)return data;
             if(step!=0||data.Length>2_000_000||response.Content.Headers.ContentType?.MediaType!="text/html")break;
-            var next=Anchors(Encoding.UTF8.GetString(data)).Where(a=>Regex.IsMatch(a.Label,@"\bXML\b",RegexOptions.IgnoreCase))
+            var next=Anchors(Encoding.UTF8.GetString(data)).Where(a=>Regex.IsMatch(a.Label,pdf?@"\bPDF\b":@"\bXML\b",RegexOptions.IgnoreCase))
                 .Select(a=>Uri.TryCreate(initial,a.Address,out var u)?u:null).OfType<Uri>()
                 .Where(u=>Valid(u)&&u.IdnHost==initial.IdnHost&&u!=initial).Distinct().Take(2).ToArray();
             if(next.Length!=1)break;

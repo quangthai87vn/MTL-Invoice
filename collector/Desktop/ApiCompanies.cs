@@ -360,7 +360,7 @@ public partial class MainWindow
         Bar.IsIndeterminate=false;CancelDownload.Visibility=Visibility.Collapsed;
         ShowLedger.Visibility=V(show);BackDownload.Visibility=Visibility.Visible;SuggestDay(result,settings,start,end,retry);
     }
-    async void RunApi(bool retry,string? key=null,PendingOtherMonths? plan=null){
+    async void RunApi(bool retry,string? key=null,PendingOtherMonths? plan=null,HashSet<string>? repairKeys=null){
         if(vm.Busy)return;
         var profile=apiCompany;
         if(profile==null){ConfigureClick(this,new());return;}
@@ -397,7 +397,7 @@ public partial class MainWindow
                 });
                 hideApiHistory=true;ShowReport(null);selectedBundle=null;
                 var probe=new ViettelApiProbe(company.Tax);
-                result=await Task.Run(()=>probe.CollectAsync(company,DB,password,start,end,settings,refresh,null,ct,previous?.Id,key,progress,plan?.Gap));
+                result=await Task.Run(()=>probe.CollectAsync(company,DB,password,start,end,settings,refresh,null,ct,previous?.Id,key,progress,plan?.Gap,repairKeys));
                 current=result.RunId;hideApiHistory=current==null;
                 return result.Step;
             },true);

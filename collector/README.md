@@ -1,10 +1,10 @@
-# MTL Invoice Collector C5 · 5.5.0
+# MTL Invoice Collector C5 · 5.6.0
 
 **Windows x64 · Hóa đơn đầu vào và đầu ra · Viettel API r5.4.1**
 
 [Sổ tay vận hành](VAN-HANH.md) · [Tải qua Viettel và MISA](HUONG-DAN.md) · [Nhập XML và ZIP](C5.md) · [Đối chiếu](DOI-CHIEU.md) · [Excel đầu ra](XUAT-EXCEL.md)
 
-Chọn công ty theo MST trước mỗi lượt. Đầu vào kiểm tra MST người mua. Đầu ra kiểm tra MST người bán. Hai sổ dùng chung hồ sơ công ty và có kho riêng.
+Chọn công ty theo MST trước mỗi lượt. Đầu vào kiểm tra MST người mua. Đầu ra kiểm tra MST người bán. Hai sổ dùng chung hồ sơ công ty và có kho riêng. Chọn **Thiếu tệp → Tải bù** để kiểm kê hoặc lấy riêng phần còn thiếu. Đối soát Viettel vẫn có bảng mở rộng. Ghép PDF đầu vào dựa trên định danh trong tài liệu. Excel tiếp tục dựa trên XML đã kiểm tra.
 
 | Màn hình | Phạm vi | Căn cứ đối chiếu |
 | --- | --- | --- |
@@ -23,7 +23,7 @@ pwsh -NoProfile -File .\collector\build.ps1 -Installer
 
 Nếu chỉ cần ZIP, bỏ `-Installer`. Mỗi lượt tạo một thư mục mới bên dưới `collector/dist/`. Thư mục này có các tệp dành cho người dùng và các kết quả kiểm thử riêng.
 
-- `MTL.Invoice.Collector-5.5.0-win-x64-Setup.exe` cài theo người dùng, tạo lối tắt trong menu Start.
+- `MTL.Invoice.Collector-5.6.0-win-x64-Setup.exe` cài theo người dùng, tạo lối tắt trong menu Start.
 - `MTL.Invoice.Collector-win-x64.zip` chạy sau khi giải nén đầy đủ. Giữ thư mục `.playwright`, các DLL và tài liệu bên cạnh `MTL.Invoice.Collector.exe`.
 - Mỗi gói có tệp `.sha256`. Chỉ bàn giao gói cần dùng và mã băm tương ứng. Các kho mẫu, tệp thử, báo cáo kỹ thuật và ảnh màn hình nằm ngoài gói.
 

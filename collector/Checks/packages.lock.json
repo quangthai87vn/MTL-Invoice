@@ -126,6 +126,11 @@
         "resolved": "13.0.4",
         "contentHash": "pdgNNMai3zv51W5aq268sujXUyx7SNdE2bj1wZcWjAQrKMFZV260lbqYop1d2GM67JI1huLRwxo9ZqnfF/lC6A=="
       },
+      "PdfPig": {
+        "type": "Transitive",
+        "resolved": "0.1.16",
+        "contentHash": "qQcbsNMYVY+K5ELptax2S8thNMk0+rSQq3H/KdYj3LLcko8yTCz8y5KIvsKxIyAuTN0ZYNnfsZkM+0EvxTwHVA=="
+      },
       "SQLitePCLRaw.bundle_e_sqlite3": {
         "type": "Transitive",
         "resolved": "2.1.14",
@@ -191,6 +196,7 @@
           "Microsoft.Identity.Client": "[4.94.0, )",
           "Microsoft.Playwright": "[1.66.0, )",
           "MimeKit": "[5.1.1, )",
+          "PdfPig": "[0.1.16, )",
           "System.Security.Cryptography.ProtectedData": "[10.0.16, )"
         }
       }

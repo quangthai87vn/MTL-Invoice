@@ -307,6 +307,7 @@ public partial class MainWindow : Window
         if(id is ViewId.History or ViewId.Packages)CompanyCount.Text=Company.Text;
         ToHistory.Visibility=DownloadView.Visibility=V(id==ViewId.Download);
         if(board)ApplyFilter();
+        BookVisibility();
         if(!vm.Busy){vm.Message="";vm.Notify();}
         UpdateIdentityHeading();
         try{
@@ -322,6 +323,7 @@ public partial class MainWindow : Window
     void UpdateActivity(){
         Activity.Visibility=V(vm.Message!=""&&Meter.Visibility!=Visibility.Visible);
         Alert.Text=vm.Message;
+        MailProgress.Visibility=V(vm.Busy&&mailWorking);
         Pause.Visibility=V(vm.Busy&&running);CancelButton.Visibility=V(vm.Busy&&(running||syncing||checkingSeller||mailWorking));
         Dismiss.Visibility=V(!vm.Busy);
     }
@@ -452,7 +454,7 @@ public partial class MainWindow : Window
         return b==null?"Đã kiểm tra danh sách. Chưa tải XML.":$"{b.State} · {b.Count} XML. Xem Gói XML bán ra để mở thư mục.";
     },true);
     async void ImportFiles(object sender,RoutedEventArgs e){
-        var picker=new OpenFileDialog{Multiselect=true,Filter="XML và ZIP|*.xml;*.zip"};
+        var picker=new OpenFileDialog{Multiselect=true,Filter="XML, PDF và ZIP|*.xml;*.pdf;*.zip"};
         if(picker.ShowDialog()!=true)return;
         await Work(async ct=>{
             var s=ReadScope();var db=DB;var files=picker.FileNames;var only=OnlyNew.IsChecked==true;

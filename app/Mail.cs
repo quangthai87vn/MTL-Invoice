@@ -59,6 +59,13 @@ public record Inbox(string Account, string Path)
 
 public record Portal(string Name, Uri Url, string[] Domains)
 {
+    // Only bind a PDF link printed in the same message as one validated VNPT XML link.
+    // This companion URL remains in memory and never becomes a receipt key.
+    internal Uri? Companion {get;init;}
+    internal bool AllowsPdf(Uri uri) => Name=="VNPT"&&Allows(uri)&&uri.IdnHost==Url.IdnHost&&
+        uri.AbsolutePath.Equals("/email/pdfdownload",StringComparison.OrdinalIgnoreCase)&&uri.Fragment==""&&
+        uri.OriginalString.Length<=8192&&Regex.IsMatch(uri.Query,@"^\?token=[^&#\s]+$",RegexOptions.IgnoreCase);
+
     public bool Allows(Uri u) => u.Scheme == "https" && u.IsDefaultPort && u.UserInfo == "" &&
         Domains.Any(d => u.IdnHost == d || u.IdnHost.EndsWith("." + d, StringComparison.Ordinal));
 
@@ -93,18 +100,32 @@ public record Portal(string Name, Uri Url, string[] Domains)
     public static IEnumerable<Portal> Extract(MimeMessage mail)
     {
         var urls = new List<string>();
+        var companions=new List<Uri>();
         if (mail.HtmlBody is string html && html.Length <= 2_000_000)
         {
             var doc = new HtmlDocument();
             doc.LoadHtml(html);
             foreach (var a in doc.DocumentNode.Descendants("a"))
-                urls.Add(a.GetAttributeValue("href", ""));
+            {
+                var href=a.GetAttributeValue("href","");
+                urls.Add(href);
+                if(a.InnerText.Contains("PDF",StringComparison.OrdinalIgnoreCase)&&
+                    Uri.TryCreate(WebUtility.HtmlDecode(href),UriKind.Absolute,out var link)&&link.Scheme is "http" or "https"&&
+                    link.IsDefaultPort&&link.UserInfo==""&&link.OriginalString.Length<=8192)
+                    companions.Add(new UriBuilder(link){Scheme="https",Port=-1}.Uri);
+            }
         }
         if (mail.TextBody is string text && text.Length <= 2_000_000)
             foreach (Match m in Regex.Matches(text, """https?://[^\s<>"']+""")) urls.Add(m.Value.TrimEnd('.', ',', ')'));
-        return urls.Select(Identify).OfType<Portal>()
+        var portals=urls.Select(Identify).OfType<Portal>()
             .DistinctBy(x => x.Name == "MISA" ? System.Web.HttpUtility.ParseQueryString(x.Url.Query)["sc"] : x.Url.AbsoluteUri)
-            .Take(10);
+            .Take(11).ToArray();
+        if(portals.Length<=10&&portals.Count(p=>p.Name=="VNPT")==1){
+            int index=Array.FindIndex(portals,p=>p.Name=="VNPT");
+            var found=companions.Where(portals[index].AllowsPdf).Distinct().Take(2).ToArray();
+            if(found.Length==1)portals[index]=portals[index] with{Companion=found[0]};
+        }
+        return portals.Take(10);
     }
 }
 
