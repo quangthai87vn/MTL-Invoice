@@ -1,6 +1,15 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><DefineConstants>$(DefineConstants);COLLECTOR</DefineConstants></PropertyGroup>
   <ItemGroup>
     <Compile Include="../../app/InvoiceSheets.cs;../../app/InvoiceItems.cs" LinkBase="Excel" />
+    <Compile Include="../../app/Mail.cs;../../app/Invoice.cs;../../app/PortalBrowser.cs;../../app/Sync.cs;../../app/InvoiceFilter.cs;../../app/InvoiceWorkbook.cs;../../app/MailboxWorkbook.cs" LinkBase="Inbound" />
+    <PackageReference Include="MimeKit" Version="5.1.1" />
+    <PackageReference Include="MailKit" Version="5.1.1" />
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.0.16" />
+    <PackageReference Include="Microsoft.Identity.Client" Version="4.94.0" />
+    <PackageReference Include="Google.Apis.Auth" Version="1.80.0" />
+    <PackageReference Include="HtmlAgilityPack" Version="1.13.1" />
+    <InternalsVisibleTo Include="MTL.Invoice.Collector" />
     <EmbeddedResource Include="../../app/InvoiceTemplate.xlsx" LogicalName="MTL.InvoiceTemplate.xlsx" />
     <EmbeddedResource Include="Viettel.js" LogicalName="Viettel.js" />
     <EmbeddedResource Include="Surface.js" LogicalName="Surface.js" />

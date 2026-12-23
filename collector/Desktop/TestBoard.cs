@@ -91,9 +91,9 @@ public partial class MainWindow
         await LoadAsync();
         if(report?.Items.Count!=56||ReviewCount.Text!="4"||GoodCount.Text!="52")throw new Exception("visual fixture metrics");
         vm.Message="";vm.Notify();
-        Nav.SelectedIndex=2;
+        Go(ViewId.Review);
         if(filtered.Count!=4)throw new Exception("missing items");
-        Nav.SelectedIndex=0;
+        Go(ViewId.Sales);
         var oldWidth=Width;var oldHeight=Height;
         foreach(var (w,h,dpi) in new[]{(1366,768,1d),(1440,900,1d),(1920,1080,1d),(1366,768,1.25d),(1366,768,1.5d)}){
             var dir=Directory.CreateDirectory(Path.Combine(output,"wpf-"+Math.Round(w/dpi))).FullName;
@@ -119,10 +119,10 @@ public partial class MainWindow
             }
             Width=w/dpi+ActualWidth-Surface.ActualWidth;Height=h/dpi+ActualHeight-Surface.ActualHeight;
             await Task.Delay(175);
-            Nav.SelectedIndex=0;SwitchMode(this,new());page=1;DrawPage();Scroller()?.ScrollToTop();
+            Go(ViewId.Sales);SwitchMode(this,new());page=1;DrawPage();Scroller()?.ScrollToTop();
             if(!Service.IsVisible||!RangeButton.IsVisible||!RangeLabel.IsVisible)throw new Exception("status / date range hidden");
             await Capture("ledger");
-            Nav.SelectedIndex=1;await Capture("download");
+            Go(ViewId.Download);await Capture("download");
             if(!DownloadButton.IsVisible||!Configure.IsVisible||Setup.IsVisible||!Advanced.IsVisible||
                 !Naming0.IsVisible||!Naming1.IsVisible||!PreviewXML.IsVisible||!PreviewPDF.IsVisible||
                 DownloadCompany.Text!=company.Name||DownloadTax.Text!="MST  "+company.Tax||
@@ -201,11 +201,11 @@ public partial class MainWindow
             var items=Enumerable.Range(1,56).Select(i=>new ApiProbeRow("","","","","","",i<=28?"Mở XML":"Chờ",i<=28?"Mở PDF":"Chờ",XmlPath:i<=28?"xml":null,PdfPath:i<=28?"pdf":null)).ToArray();
             DisplayProgress(new("Hóa đơn 29/56 · XML","",56,56,0,"",items,56,false,false));
             await Capture("progress");CloseMeter(this,new());
-            Nav.SelectedIndex=5;await Capture("companies");
-            Nav.SelectedIndex=2;await Capture("issues");
-            Nav.SelectedIndex=3;await Capture("history");
-            Nav.SelectedIndex=4;await Capture("packages");
-            Nav.SelectedIndex=0;OpenDetail(filtered[1]);await Capture("detail");ClosePane(this,new());
+            Go(ViewId.Companies);await Capture("companies");
+            Go(ViewId.Review);await Capture("issues");
+            Go(ViewId.History);await Capture("history");
+            Go(ViewId.Packages);await Capture("packages");
+            Go(ViewId.Sales);OpenDetail(filtered[1]);await Capture("detail");ClosePane(this,new());
             Results.UnselectAll();Dim(true);
             var dialog=new SalesDialog(DB,SalesSnapshot()){Owner=this,ShowActivated=false,ShowInTaskbar=false,Opacity=0};
             dialog.Show();await dialog.LoadedPreview.Task;

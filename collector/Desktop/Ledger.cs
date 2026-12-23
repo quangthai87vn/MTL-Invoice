@@ -24,9 +24,9 @@ public partial class MainWindow
     void StatClick(object sender,RoutedEventArgs e){
         switch(((Button)sender).Tag){
             case "1":SetFilter(report?.Run.Scope.Mode=="Api"?23:3);break;
-            case "2":Nav.SelectedIndex=2;break;
+            case "2":Go(ViewId.Review);break;
             case "3":SwitchMode(WebTab,e);break;
-            default:Nav.SelectedIndex=0;ClearSearch(sender,e);break;
+            default:Go(ViewId.Sales);ClearSearch(sender,e);break;
         }
     }
     void FilterMenu(object sender,RoutedEventArgs e){Choices.PlacementTarget=FilterButton;Choices.IsOpen=true;}
@@ -50,7 +50,12 @@ public partial class MainWindow
     void ViewMenu(object sender,RoutedEventArgs e)=>Menu(sender,
         (HasPortal?"Danh sách Viettel":"",()=>PortalMode(sender,e)),(HasPortal?"Danh sách gọn":"Hóa đơn bán ra",()=>SwitchMode(sender,e)),("Đối chiếu XML",()=>SwitchMode(AuditTab,e)),
         (WebTab.Content.ToString()!,()=>SwitchMode(WebTab,e)),("Thứ tự gốc",()=>ResetSort(sender,e)),("Đặt lại 20 dòng",()=>DefaultSize(sender,e)));
-    void MoreClick(object sender,RoutedEventArgs e)=>Menu(sender,
+    void MoreClick(object sender,RoutedEventArgs e){
+        if(IsIncoming){
+            Menu(sender,("Cấu hình email",()=>ConfigureMail()),("Nhập từ MTL Invoice 1.5",()=>ImportLegacy()),("Kiểm tra kho mua vào",()=>ReloadMail()),("Web và tệp",()=>OpenLegacy(sender,e)),("Hướng dẫn",()=>HelpClick(sender,e)));
+            return;
+        }
+        Menu(sender,
         ("Mở kho gốc",()=>OpenFolder(sender,e)),("Mở thư mục XML",()=>OpenXml(sender,e)),
         (apiCompany!=null&&report!=null?"Tạo lại bản xuất":"",()=>Recreate()),
         ("Kiểm tra kho",()=>RefreshAudit(sender,e)),("Đối chiếu gói XML",()=>OpenBundles(sender,e)),
@@ -59,8 +64,13 @@ public partial class MainWindow
         (SyncTax.Visibility==Visibility.Visible?"Đồng bộ trạng thái Viettel":"",()=>SyncTaxClick(sender,e)),
         (ContinueButton.Visibility==Visibility.Visible?"Tiếp tục":"",()=>Resume(sender,e)),
         ("Xuất CSV",()=>CsvMenu(sender,e)),("Web và tệp",()=>OpenLegacy(sender,e)),
-        ("Đóng phiên Web",()=>CloseBrowser(sender,e)),("Hướng dẫn",()=>HelpClick(sender,e)));
-    void OpenCopies(object sender,RoutedEventArgs e)=>Safe(()=>Explore(apiCompany!=null?Store.ExportFolder(apiCompany):DB.Root));
+        ("Đóng phiên Web",()=>CloseBrowser(sender,e)),("Hướng dẫn",()=>HelpClick(sender,e)));}
+    void OpenCopies(object sender,RoutedEventArgs e)=>Safe(()=>{
+        if(IsIncoming){
+            if(incoming==null)throw new Stop("Chọn công ty trước.");
+            incoming.Validate();Local.Private(incoming.Root);Explore(incoming.Root);
+        }else Explore(apiCompany!=null?Store.ExportFolder(apiCompany):DB.Root);
+    });
     async void Recreate(){
         if(apiCompany is not {} c||report==null)return;
         var id=report.Run.Id;

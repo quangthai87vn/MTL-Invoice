@@ -9,6 +9,14 @@ namespace Collector;
 public partial class MainWindow
 {
     ApiCompany? apiCompany;
+    ApiCompany? activeCompany;
+    readonly Dictionary<(string Tax,string User),DateTime> testedAccounts=[];
+    sealed record DownloadOptions(DateTime? From,DateTime? To,int InvoiceType,int Adjustment,bool Recheck,bool Advanced,bool Original,bool DefaultOriginal);
+    readonly Dictionary<string,DownloadOptions> downloadOptions=[];
+    void RememberOptions(){
+        if(apiCompany is {} c)downloadOptions[c.Tax]=new(DFrom.SelectedDate,DTo.SelectedDate,DInvoiceType.SelectedIndex,
+            DAdjustment.SelectedIndex,Recheck.IsChecked==true,Advanced.IsExpanded,Naming0.IsChecked==true,c.OriginalNames);
+    }
     Store? webStore;
     string? webCurrent;
     Bundle? webBundle;
@@ -19,104 +27,143 @@ public partial class MainWindow
 
     async Task UseApi(ApiCompany company){
         if(remainingPlan!=null)CloseMeter(this,new());
-        if(apiCompany==null||!company.Root.Equals(DB.Root,StringComparison.OrdinalIgnoreCase)){
-            var next=await Task.Run(company.Open);
-            if(apiCompany==null){webStore=store;webCurrent=current;webBundle=selectedBundle;}
-            else store?.Dispose();
-            store=next;
-        }
-        apiCompany=company;
+        var lastWebId=current;var lastWebBundle=selectedBundle;
+        RememberOptions();RememberSales();
+        var previous=activeCompany;
+        ClearMail();
         current=null;selectedBundle=null;
-        Nav.SelectedIndex=0;
-        vm.PathLabel=DB.Root;
+        Runs.ItemsSource=Exports.ItemsSource=null;
+        ShowReport(null);
+        var enabled=company.User.Length>0;
+        Store? next=null;
+        try{
+            if(enabled)next=apiCompany!=null&&company.Root.Equals(store?.Root,StringComparison.OrdinalIgnoreCase)?store:await Task.Run(company.Open);
+        }catch{if(previous!=null)await SwitchInbox(previous);throw;}
+        if(previous==null){webStore=store;webCurrent=lastWebId;webBundle=lastWebBundle;}
+        else if(next!=store)store?.Dispose();
+        store=next;
+        activeCompany=company;
+        apiCompany=enabled?company:null;
+        await SwitchInbox(company);
+        current=null;selectedBundle=null;
+        Go(ViewId.Sales);
+        vm.PathLabel=store?.Root??incoming!.Root;
         ProviderName.Text="API Viettel";
         hideApiHistory=false;oneTime?.Dispose();oneTime=null;
         Runs.ItemsSource=Exports.ItemsSource=null;
-        DInvoiceType.SelectedIndex=DAdjustment.SelectedIndex=0;Recheck.IsChecked=false;
-        Advanced.IsExpanded=false;
-        if(company.OriginalNames)Naming0.IsChecked=true;else Naming1.IsChecked=true;
+        var options=downloadOptions.GetValueOrDefault(company.Tax);
+        DInvoiceType.SelectedIndex=options?.InvoiceType??0;DAdjustment.SelectedIndex=options?.Adjustment??0;
+        Recheck.IsChecked=options?.Recheck??false;Advanced.IsExpanded=options?.Advanced??false;
+        if(options!=null){DFrom.SelectedDate=options.From;DTo.SelectedDate=options.To;}
+        else PickPeriod(2);
+        bool original=options!=null&&options.DefaultOriginal==company.OriginalNames?options.Original:company.OriginalNames;
+        if(original)Naming0.IsChecked=true;else Naming1.IsChecked=true;
         MissingButton.Click-=ImportFiles;MissingButton.Click-=Resume;MissingButton.Click+=Resume;
         MissingButton.Content="Tải phần thiếu";
         ShowReport(null);
         vm.Notify();
     }
     void LeaveApi(){
-        if(apiCompany==null)return;
+        if(activeCompany==null)return;
+        RememberOptions();RememberSales();ClearMail();activeCompany=null;
         store?.Dispose();store=webStore;webStore=null;
         if(remainingPlan!=null)CloseMeter(this,new());
         apiCompany=null;current=webCurrent;selectedBundle=webBundle;
         hideApiHistory=false;oneTime?.Dispose();oneTime=null;
-        new ApiCatalog(home).Select(null);
+        new CompanyBook(home).Select(null);
         SetControls();ShowReport(null);
         Runs.ItemsSource=null;Exports.ItemsSource=null;
     }
     SecureString? oneTime;
     bool hideApiHistory;
-    record ProfileCard(ApiCompany Profile,bool Other,bool Saved){
+    record ProfileCard(ApiCompany Profile,bool Other,bool Saved,MailSource[] Connections){
+        public string Mail=>Connections.Length>0?$"{Connections.Count(x=>x.Enabled&&x.Server!=null)} IMAP · {Connections.Count(x=>x.Enabled&&x.Server==null)} Thunderbird":"Chưa gắn";
+        public Visibility CanDownload=>V(Profile.User!="");
         public string Label=>Other?"Chọn công ty":"•  Đang chọn";
         public string Fill=>Other?"White":"#EBF3FF";
         public string Line=>Other?"#E1E6EE":"#F36B82";
         public string Hue=>Other?"#3374ED":"#D51E41";
         public string Tint=>Other?"#EAF3FF":"#FFEBEF";
-        public string Status=>Saved?"•  Đã cấu hình":"•  Chưa ghi nhớ";
+        public string Status=>Saved?"•  Đã cấu hình":Profile.User==""?"Chưa cấu hình":"Chưa ghi nhớ";
         public string StatusColor=>Saved?"#E4F7F0":"#EFF3FA";
         public string ActionColor=>Other?"White":"#D51E41";
         public string ActionText=>Other?"#152238":"White";
     }
     void ProfileListView(){
         var catalog=new ApiCatalog(home);
-        var profiles=catalog.All().OrderByDescending(c=>c.Tax==apiCompany?.Tax)
-            .Select(c=>new ProfileCard(c,c.Tax!=apiCompany?.Tax,catalog.Has(c))).ToList();
+        var book=new CompanyBook(home);
+        var profiles=book.All().OrderByDescending(c=>c.Tax==activeCompany?.Tax)
+            .Select(c=>new ProfileCard(c,c.Tax!=activeCompany?.Tax,catalog.Has(c),book.Plan(c).Boxes)).ToList();
         Cards.ItemsSource=profiles;NoProfiles.Visibility=V(profiles.Count==0);
         CompanyCount.Text=$"{profiles.Count} công ty · Mỗi MST có một kho riêng.";
     }
     void ChooseCompany(object sender,RoutedEventArgs e)=>Safe(()=>{
-        var profiles=new ApiCatalog(home).All().Select(c=>(c.ToString(),(Action)(()=>NavigateProfile(c,0)))).ToList();
-        profiles.Add(("Công ty & API",()=>Nav.SelectedIndex=5));
-        profiles.Add(("Thêm công ty",()=>Edit(null,5)));
+        var profiles=new CompanyBook(home).All().Select(c=>(c.ToString(),(Action)(()=>NavigateProfile(c,DefaultView(c))))).ToList();
+        profiles.Add(("Công ty & kết nối",()=>Go(ViewId.Companies)));
+        profiles.Add(("Thêm công ty",()=>Edit(null,ViewId.Companies)));
         Menu(sender,profiles.ToArray());
     });
     void PickCompany(object sender,RoutedEventArgs e){
-        if(sender is Button {DataContext:ProfileCard card} b)NavigateProfile(card.Profile,b.Tag!=null?1:0);
+        if(sender is Button {DataContext:ProfileCard card} b)NavigateProfile(card.Profile,b.Tag!=null?ViewId.Download:DefaultView(card.Profile));
     }
-    void NavigateProfile(ApiCompany profile,int target){
+    ViewId DefaultView(ApiCompany company)=>company.User==""||IsIncoming?ViewId.Inbox:ViewId.Sales;
+    void NavigateProfile(ApiCompany profile,ViewId target){
         if(vm.Busy)return;
-        if(profile==apiCompany)Nav.SelectedIndex=target;
+        if(profile==activeCompany)Go(target);
         else Activate(profile,target);
     }
-    async void Activate(ApiCompany profile,int target,SecureString? secret=null){
+    async void Activate(ApiCompany profile,ViewId target,SecureString? secret=null,bool import=false){
         if(vm.Busy){secret?.Dispose();return;}
         await Work(async ct=>{
             await UseApi(profile);
             oneTime=secret;secret=null;
-            new ApiCatalog(home).Select(profile);
-            Nav.SelectedIndex=target;
+            new CompanyBook(home).Select(profile);
+            Go(target);
             return "";
         });
         secret?.Dispose();
-        if(target==5&&Nav.SelectedIndex==5&&vm.Message=="")Route(5);
+        if(activeCompany==profile&&vm.Message==""){
+            RestoreSales();
+            if(target==ViewId.Companies)Route(target);
+            if(import)ImportLegacy();
+        }
     }
-    void AddCompany(object sender,RoutedEventArgs e)=>Edit(null,5);
-    void EditCompany(object sender,RoutedEventArgs e)=>Edit(((ProfileCard)((Button)sender).DataContext).Profile,5);
+    void AddCompany(object sender,RoutedEventArgs e)=>Edit(null,ViewId.Companies);
+    void EditCompany(object sender,RoutedEventArgs e)=>Edit(((ProfileCard)((Button)sender).DataContext).Profile,ViewId.Companies);
     void ConfigureClick(object sender,RoutedEventArgs e){
-        if(apiCompany==null&&new ApiCatalog(home).All().Count>0)Nav.SelectedIndex=5;
-        else Edit(apiCompany,1);
+        if(activeCompany==null&&new CompanyBook(home).All().Count>0)Go(ViewId.Companies);
+        else Edit(activeCompany,ViewId.Download,2);
     }
-    void Edit(ApiCompany? company,int target)=>Safe(()=>{
-        Scope? seed=target==1&&company==null&&Vendor=="VIETTEL"&&Scope.ValidTax(Tax.Text.Trim())?
+    void Edit(ApiCompany? company,ViewId target,int tab=0,string? connection=null)=>Safe(()=>{
+        Scope? seed=target==ViewId.Download&&company==null&&Vendor=="VIETTEL"&&Scope.ValidTax(Tax.Text.Trim())?
             new(Companies.Text.Trim(),Tax.Text.Trim(),default,default):null;
-        var dialog=new ApiCompanyDialog(home,company,seed,DFrom.SelectedDate,DTo.SelectedDate){Owner=this};
+        var dialog=new ApiCompanyDialog(home,company,seed,DFrom.SelectedDate,DTo.SelectedDate,discovery:Discovery){Owner=this};
+        dialog.SelectTab(tab);
+        if(tab==1&&connection!=null)dialog.FocusSource(connection);
         Dim(true);
         try{
-            if(dialog.ShowDialog()==true)Activate(dialog.Company,target,dialog.Password);
-            else if(Nav.SelectedIndex==5)ProfileListView();
+            if(dialog.ShowDialog()==true){
+                var key=(dialog.Company.Tax,dialog.Company.User);
+                if(dialog.ConnectedAt is {} timestamp)testedAccounts[key]=timestamp;
+                else testedAccounts.Remove(key);
+                Activate(dialog.Company,dialog.ImportRequested||dialog.Company.User==""?ViewId.Inbox:target,dialog.Password,dialog.ImportRequested);
+            }
+            else if(here==ViewId.Companies)ProfileListView();
             else UpdateDownload();
         }finally{Dim(false);}
     });
     void OpenLegacy(object sender,RoutedEventArgs e){
         if(vm.Busy)return;
+        var selected=activeCompany;
         LeaveApi();
-        Nav.SelectedIndex=-1;Route(6);Setup.ScrollToHome();
+        if(selected!=null&&!smoke){
+            var prior=profiles.Items.FirstOrDefault(s=>s.Tax==selected.Tax);
+            var today=DateOnly.FromDateTime(TodayVn);
+            ClearStatement();
+            SelectScope(prior??new Scope(selected.Name,selected.Tax,new(today.Year,today.Month,1),today,Provider:"VIETTEL"));
+            current=null;selectedBundle=null;
+        }
+        Go(ViewId.Web);Setup.ScrollToHome();
         if(!smoke)LoadData();
     }
     static DateTime TodayVn=>TimeZoneInfo.ConvertTimeBySystemTimeZoneId(DateTime.UtcNow,"SE Asia Standard Time").Date;
@@ -236,7 +283,7 @@ public partial class MainWindow
         }
     }
     void CloseMeter(object sender,RoutedEventArgs e){ResetOtherMonths();Meter.Visibility=Visibility.Collapsed;Dim(false);}
-    void MeterLedger(object sender,RoutedEventArgs e){CloseMeter(sender,e);Nav.SelectedIndex=0;}
+    void MeterLedger(object sender,RoutedEventArgs e){CloseMeter(sender,e);Go(ViewId.Sales);}
     DateOnly? suggestedDay;
     DateOnly? suggestedStart;
     ApiSettings? suggestedFilters;
@@ -273,7 +320,7 @@ public partial class MainWindow
     }
     void RetryDayClick(object sender,RoutedEventArgs e){
         if(suggestedDay is not {} day)return;
-        CloseMeter(sender,e);Nav.SelectedIndex=1;
+        CloseMeter(sender,e);Go(ViewId.Download);
         DFrom.SelectedDate=(suggestedStart??day).ToDateTime(TimeOnly.MinValue);
         DTo.SelectedDate=day.ToDateTime(TimeOnly.MinValue);
         if(suggestedFilters is {} filters){
@@ -334,7 +381,7 @@ public partial class MainWindow
             }else{
                 try{password=oneTime??new ApiCatalog(home).Restore(profile);oneTime=null;}
                 catch(Exception){
-                    if(plan==null){Edit(profile,1);return;}
+                    if(plan==null){Edit(profile,ViewId.Download,2);return;}
                     ContinueLogin.Visibility=Visibility.Visible;
                     ContinueSecret.Focus();
                     MeterScroll.ScrollToBottom();
@@ -403,10 +450,10 @@ public partial class MainWindow
         await UseApi(one);await LoadAsync();
         if(DB.Root!=one.Root||Company.Text!=one.Name)throw new Exception("API company A");
         oneTime=secret.Copy();
-        Nav.SelectedIndex=5;
-        NavigateProfile(one,1);
-        if(oneTime?.Length!=secret.Length||Nav.SelectedIndex!=1||StartCaption.Text!="Tải hóa đơn")throw new Exception("one-time password on profile card");
-        Nav.SelectedIndex=0;
+        Go(ViewId.Companies);
+        NavigateProfile(one,ViewId.Download);
+        if(oneTime?.Length!=secret.Length||here!=ViewId.Download||StartCaption.Text!="Tải hóa đơn")throw new Exception("one-time password on profile card");
+        Go(ViewId.Sales);
         var stamp=new DateOnly(2026,1,15);
         var scope=new Scope(one.Name,one.Tax,stamp,stamp,Provider:"VIETTEL",Mode:"Api");
         var data=Enumerable.Range(1,56).Select(n=>{
@@ -465,7 +512,7 @@ public partial class MainWindow
         ContinueSecret.Password="temporary simulation";
         await UseApi(two);await LoadAsync();
         if(remainingPlan!=null||Meter.IsVisible||ContinueSecret.SecurePassword.Length!=0||oneTime!=null||DB.Root!=two.Root||Seller.Text.Contains(one.Tax))throw new Exception("API company B");
-        Nav.SelectedIndex=5;OpenLegacy(this,new());Nav.SelectedIndex=0;
+        Go(ViewId.Companies);OpenLegacy(this,new());Go(ViewId.Sales);
         if(DB!=normal||apiCompany!=null)throw new Exception("return to Web");
     }
 }

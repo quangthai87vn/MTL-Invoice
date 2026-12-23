@@ -41,6 +41,7 @@ public partial class MainWindow
     void Backdrop(object sender,MouseButtonEventArgs e){if(e.OriginalSource==Overlay)ClosePane(this,e);}
     void Keys(object sender,KeyEventArgs e){
         if(Meter.IsVisible||Shade.IsVisible)return;
+        if(e.Key==Key.OemQuestion&&inbox.IsVisible&&!inbox.Query.IsKeyboardFocusWithin&&!Overlay.IsVisible){inbox.Query.Focus();e.Handled=true;return;}
         if(e.Key==Key.OemQuestion&&Search.IsVisible&&!Search.IsKeyboardFocusWithin&&!Overlay.IsVisible){Search.Focus();e.Handled=true;return;}
         if(e.Key==Key.Escape&&Overlay.IsVisible){ClosePane(this,e);e.Handled=true;}
         else if(e.Key==Key.Enter&&Results.IsKeyboardFocusWithin&&Results.SelectedItem is DisplayRow row){OpenDetail(row.Source);e.Handled=true;}
@@ -185,7 +186,7 @@ public partial class MainWindow
         else if(report==null)HelpClick(sender,e);else OpenBundles(sender,e);
     }
     void OpenBundles(object sender,RoutedEventArgs e){
-        if(report is not Audit a){Nav.SelectedIndex=4;return;}
+        if(report is not Audit a){Go(ViewId.Packages);return;}
         Pane("Đối chiếu chênh lệch",a.Run.Scope.Label+" · "+Time(a.Run.Started));
         Note(a.Summary,!a.ZipVerified);
         Line("Dòng nguồn",a.Raw?.ToString()??"Chưa lưu số dòng web");
@@ -229,7 +230,18 @@ public partial class MainWindow
         var guide=Path.Combine(AppContext.BaseDirectory,"VAN-HANH.html");
         if(File.Exists(guide)){
             ActionButton("Mở hướng dẫn vận hành",()=>System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(guide){UseShellExecute=true}));
-            Note("Xem cách cài trên máy khác, chuyển kho, tải bù và xuất báo cáo. Tài liệu mở trong trình duyệt và đọc được khi ngoại tuyến.");
+            Note("Xem cách nhận thư, duyệt cổng tra cứu, tải bù, xuất Excel và chuyển máy. Tài liệu mở trong trình duyệt và đọc được khi ngoại tuyến.");
+        }
+        if(IsIncoming){
+            Group("Hóa đơn đầu vào");
+            Note("Kiểm tra MST người mua và ngày nhận thư trước khi quét. Thư đã quét tính theo lượt. Đã lưu và tổng tiền tính trên các hóa đơn đủ điều kiện theo bộ lọc, qua mọi trang.");
+            Group("Danh bạ");
+            Note("Mỗi email có thể gửi cho nhiều người bán. Mở Danh bạ ở sổ đầu vào, chọn đúng email và MST rồi bấm Xem hóa đơn. Ở Cổng tra cứu, chỉ cho phép tên miền đã xác minh với bên bán.");
+            Group("Chờ tải và cần kiểm tra");
+            Note("Với liên kết đang chờ, kiểm tra Tải XML qua liên kết của hộp thư rồi quét lại. Mở từng dòng cần kiểm tra để xem nguồn nhận và lý do. Các dòng này chưa được cộng vào Excel.");
+            Group("Xuất Excel");
+            Note("Muốn xuất kỳ đang xem, chọn Theo bộ lọc. Tổng hợp toàn kho bao gồm cả các hóa đơn đủ điều kiện ngoài kỳ lọc. Không cộng lại các báo cáo hộp thư vì một XML có thể đến nhiều nơi.");
+            return;
         }
         Group("Đã xác minh XML");Note("Đọc lại XML, đối chiếu khóa người bán, mẫu, ký hiệu, số, phạm vi và SHA-256. Có sẵn hoặc tải mới là nguồn nhận. Chưa xác nhận chữ ký số.");
         Group("Cần kiểm tra");Note("Tải bù các tệp thiếu. Dùng bộ lọc Thay thế / bị thay để rà soát cả hai phía, kể cả khi đủ XML và PDF. Tổng theo danh sách có thể gồm cả hai bản.",true);

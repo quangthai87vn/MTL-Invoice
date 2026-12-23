@@ -33,7 +33,7 @@ internal sealed class ApiCatalog(string home)
     string Last=>Path.Combine(directory,"active.txt");
     public ApiCompany? Active()=>File.Exists(Last)?All().FirstOrDefault(c=>c.Tax==File.ReadAllText(Last)):null;
     public void Select(ApiCompany? c){
-        if(c!=null)File.WriteAllText(Last,c.Tax);
+        if(c!=null)Local.Atomic(Last,Encoding.UTF8.GetBytes(c.Tax));
         else if(File.Exists(Last))File.Delete(Last);
     }
     public bool Has(ApiCompany company)=>Read(company.Tax) is {Protected.Length:>0} item&&item.User==company.User;

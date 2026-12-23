@@ -12,10 +12,13 @@ namespace MTLInvoice;
 
 public record Inbox(string Account, string Path)
 {
+    public string Profile { get; init; } = "";
+    public string Protocol { get; init; } = "";
     public override string ToString() => Account;
-    public static List<Inbox> Find(string? root = null)
+    public static List<Inbox> Find(string? root = null, bool localOnly = false)
     {
         root ??= System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Thunderbird");
+        bool Local(string path) => !localOnly || (!path.StartsWith(@"\\") && new DriveInfo(System.IO.Path.GetPathRoot(path)!).DriveType == DriveType.Fixed);
         var profiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var ini = System.IO.Path.Combine(root, "profiles.ini");
         if (File.Exists(ini))
@@ -26,6 +29,7 @@ public record Inbox(string Account, string Path)
         var result = new List<Inbox>();
         foreach (var profile in profiles)
         {
+            if (!Local(profile)) continue;
             var file = System.IO.Path.Combine(profile, "prefs.js");
             if (!File.Exists(file)) continue;
             var settings = new Dictionary<string, Dictionary<string, string>>();
@@ -45,8 +49,8 @@ public record Inbox(string Account, string Path)
                 var dir = rel.StartsWith("[ProfD]") ? System.IO.Path.Combine(profile, rel[7..]) : prefs.GetValueOrDefault("directory");
                 if (dir == null || !System.IO.Path.IsPathFullyQualified(dir) || dir.StartsWith(@"\\") || !prefs.TryGetValue("userName", out var email)) continue;
                 var path = System.IO.Path.GetFullPath(System.IO.Path.Combine(dir, "INBOX"));
-                if (File.Exists(path) && !result.Any(x => x.Path.Equals(path, StringComparison.OrdinalIgnoreCase)))
-                    result.Add(new(email, path));
+                if (Local(path) && File.Exists(path) && !result.Any(x => x.Path.Equals(path, StringComparison.OrdinalIgnoreCase)))
+                    result.Add(new(email, path) { Profile = profile, Protocol = prefs["type"] });
             }
         }
         return result;
@@ -104,9 +108,10 @@ public record Portal(string Name, Uri Url, string[] Domains)
     }
 }
 
-public record Letter(string Id, DateTime Date, string Subject, string Domain, string Account = "");
+public record Letter(string Id, DateTime Date, string Subject, string Domain, string Account = "") { public string DateSource {get;init;} = ""; }
 public record Request(Letter Letter, Portal Source)
 {
+    internal string Sender { get; init; } = "";
     public string Key => Mail.Hash(Encoding.UTF8.GetBytes(Source.Url.AbsoluteUri));
 }
 public record Scan(int Count, int Unreadable, List<Request> Pending, int WithoutDate = 0, int ViaReceived = 0);
@@ -118,13 +123,18 @@ public static class Mail
         .Normalize(NormalizationForm.FormD).Where(c => CharUnicodeInfo.GetUnicodeCategory(c) != UnicodeCategory.NonSpacingMark).ToArray());
 
     public static Scan Read(string file, DateTime start, DateTime? end, Func<Letter, MimePart, bool> attachment,
-        Action<Letter, string> review, CancellationToken ct, string account = "")
+        Action<Letter, string> review, CancellationToken ct, string account = "") =>
+        ReadMessages(file, start, end, ct, account, (letter, mail, pending) =>
+            InspectLegacy(letter, mail, attachment, review, pending), false);
+
+    internal static Scan ReadMessages(string file, DateTime start, DateTime? end, CancellationToken ct, string account,
+        Action<Letter, MimeMessage, List<Request>> inspect, bool byReceipt, Action<int>? progress = null)
     {
         var pending = new List<Request>();
         int count = 0, unreadable = 0, withoutDate = 0, viaReceived = 0;
         using var stream = File.Open(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
         var length = stream.Length;
-#if WINDOWS
+#if WINDOWS && !COLLECTOR
         var parser = new MimeParser(stream, MimeFormat.Mbox, persistent: true);
 #else
         var parser = new MimeParser(stream, MimeFormat.Mbox);
@@ -143,24 +153,37 @@ public static class Mail
             }
             using (mail)
             {
-                var match = Inspect(mail, start, end, account, attachment, review, pending, out var fallback);
+                var match = Visit(mail, start, end, account, inspect, pending, out var fallback, byReceipt);
                 if (match == null) { unreadable++; withoutDate++; }
                 if (fallback) viaReceived++;
+                if (match == true) progress?.Invoke(count + 1);
                 if (match == true) count++;
             }
         }
         if (stream.Length < length) throw new IOException("Hộp thư đang được Thunderbird thu gọn.");
-        return new(count, unreadable, pending.OrderByDescending(x => x.Letter.Date).DistinctBy(x => x.Key).ToList(), withoutDate, viaReceived);
+        return new(count, unreadable, pending.OrderByDescending(x => x.Letter.Date).DistinctBy(x => (x.Key, byReceipt ? x.Letter.Id : "")).ToList(), withoutDate, viaReceived);
     }
 
     // Shared MIME handling for Thunderbird mbox and read-only IMAP.
     // Null indicates a missing date, false means the message is outside the scan.
     public static bool? Inspect(MimeMessage mail, DateTime start, DateTime? end, string account,
-        Func<Letter, MimePart, bool> attachment, Action<Letter, string> review, List<Request> pending, out bool usedReceived)
+        Func<Letter, MimePart, bool> attachment, Action<Letter, string> review, List<Request> pending, out bool usedReceived) =>
+        Visit(mail, start, end, account, (letter, message, links) =>
+            InspectLegacy(letter, message, attachment, review, links), pending, out usedReceived, false);
+
+    internal static bool? Visit(MimeMessage mail, DateTime start, DateTime? end, string account,
+        Action<Letter, MimeMessage, List<Request>> inspect, List<Request> pending, out bool usedReceived,
+        bool byReceipt, DateTimeOffset? serverDate = null)
     {
         usedReceived = false;
-        if (ushort.TryParse(mail.Headers["X-Mozilla-Status"], NumberStyles.HexNumber, null, out var flags) && (flags & 8) != 0) return false;
-        var sent = mail.Date;
+        if (serverDate == null && ushort.TryParse(mail.Headers["X-Mozilla-Status"], NumberStyles.HexNumber, null, out var flags) && (flags & 8) != 0) return false;
+        var sent = serverDate ?? mail.Date;
+        if (byReceipt && serverDate == null && mail.Headers["Received"] is { } stamp && stamp.LastIndexOf(';') >= 0 &&
+            MimeKit.Utils.DateUtils.TryParse(stamp[(stamp.LastIndexOf(';') + 1)..].Trim(), out var receipt))
+        {
+            sent = receipt;
+            usedReceived = true;
+        }
         if (sent == DateTimeOffset.MinValue)
         {
             // When Date is missing, use the timestamp from the receiving mail server.
@@ -170,14 +193,22 @@ public static class Mail
             { return null; }
             usedReceived = true;
         }
-        var date = sent.LocalDateTime;
+        var date = byReceipt ? sent.ToOffset(TimeSpan.FromHours(7)).DateTime : sent.LocalDateTime;
         if (date.Date < start.Date || date.Date > end?.Date) return false;
         var domain = mail.From.Mailboxes.FirstOrDefault()?.Address.Split('@').Last().ToLowerInvariant() ?? "";
         var subject = Regex.Replace(mail.Subject ?? "", @"\s+", " ").Trim();
         if (subject.Length > 350) subject = subject[..350];
         var id = Hash(Encoding.UTF8.GetBytes(mail.MessageId ?? $"{date:O}|{subject}|{domain}"));
-        var letter = new Letter(id, date, subject, domain, account);
-        var title = Plain(subject);
+        var letter = new Letter(id, date, subject, domain, account) { DateSource = serverDate != null ? "IMAP" : usedReceived ? "Received" : "Date" };
+        inspect(letter, mail, pending);
+        return true;
+    }
+
+    static void InspectLegacy(Letter letter, MimeMessage mail, Func<Letter, MimePart, bool> attachment,
+        Action<Letter, string> review, List<Request> pending)
+    {
+        var domain = letter.Domain;
+        var title = Plain(letter.Subject);
         var isInvoice = Regex.IsMatch(title, @"hoa\s*don|invoice|hddt|hd dt") &&
             !(domain == "google.com" && title.StartsWith("cam on ban da dien vao bieu mau"));
         bool saved = false, invalid = false;
@@ -193,9 +224,9 @@ public static class Mail
         if (saved)
         {
             if (invalid) review(letter, "Có thêm tệp không đọc được hoặc không phải hóa đơn.");
-            return true;
+            return;
         }
-        if (!isInvoice && !invalid && !Regex.IsMatch(domain, "invoice|hoadon|matbao|softdreams")) return true;
+        if (!isInvoice && !invalid && !Regex.IsMatch(domain, "invoice|hoadon|matbao|softdreams")) return;
         try
         {
             var links = Portal.Extract(mail).ToArray();
@@ -205,6 +236,5 @@ public static class Mail
         }
         catch (Exception e) when (e is FormatException or ArgumentException or InvalidOperationException)
         { review(letter, "Không đọc được nội dung thư."); }
-        return true;
     }
 }

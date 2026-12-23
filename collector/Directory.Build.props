@@ -6,7 +6,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
-    <Version>5.4.1</Version>
+    <Version>5.5.0</Version>
     <RootNamespace>Collector</RootNamespace>
   </PropertyGroup>
 </Project>

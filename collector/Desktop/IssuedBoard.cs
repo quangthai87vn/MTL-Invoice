@@ -105,8 +105,8 @@ public partial class MainWindow
         IssuedToggle.Visibility=V(!showSearch);
         IssuedPanel.Visibility=V(showSearch);
         // Keep the search form usable on short laptop screens.
-        if(showSearch&&Nav.SelectedIndex==0&&Surface.ActualHeight<730)Stats.Visibility=Visibility.Collapsed;
-        else if(Nav.SelectedIndex==0)Stats.Visibility=Visibility.Visible;
+        if(showSearch&&here==ViewId.Sales&&Surface.ActualHeight<730)Stats.Visibility=Visibility.Collapsed;
+        else if(here==ViewId.Sales)Stats.Visibility=Visibility.Visible;
     }
     void IssuedColumnsMenu(){
         var menu=new ContextMenu{PlacementTarget=ColumnsButton,Placement=PlacementMode.Bottom};

@@ -158,23 +158,23 @@ public partial class MainWindow
         if(Results==null)return;
         double width=Surface.ActualWidth,h=Surface.ActualHeight;
         bool narrow=width<1130||h<620,tiny=h<590,shorter=h<=825;
-        Rail.Width=new(narrow?74:226);
-        Brand.Visibility=NavTitle.Visibility=NavFoot.Visibility=V(!narrow);
+        Rail.Width=new(narrow?74:width>1650?238:205);
+        Brand.Visibility=NavTitle.Visibility=JobHead.Visibility=NavFoot.Visibility=V(!narrow);
         LogoBox.Width=narrow?30:46;LogoBox.Height=narrow?32:43;
         Scene.Visibility=V(!narrow&&h>=740);
-        Management.Margin=new Thickness(0,narrow?0:65,0,0);
-        Logo.Height=tiny?45:79;
-        foreach(ListBoxItem item in Nav.Items)item.Height=tiny?32:45;
+        MailStatus.Visibility=V(width>=1100);
+        Logo.Height=tiny?45:shorter?69:84;
+        foreach(ListBoxItem item in Nav.Items)item.Height=item.Tag==null?60:tiny?32:shorter?39:44;
         Badge.Visibility=V(!narrow&&NavCount.Text!="0");
         FolderCaption.Visibility=SizeLabel.Visibility=V(width>1030);
-        var edge=narrow?15:Math.Clamp(Math.Round(width*.023),22,44);
-        var gap=tiny?6:shorter?16:21;
-        TopBar.Height=tiny?48:shorter?65:width>1650?80:74;
+        var edge=narrow?15:width<=1400?21:Math.Clamp(Math.Round(width*.020),21,39);
+        var gap=tiny?6:shorter?14:20;
+        TopBar.Height=tiny?48:shorter?65:72;
         TopBar.Padding=new Thickness(edge,0,edge-8,0);
         Body.Margin=new Thickness(edge,tiny?7:shorter?16:23,edge,tiny?6:shorter?18:24);
         Heading.Margin=Stats.Margin=new Thickness(0,0,0,gap);
         Heading.MinHeight=tiny?36:shorter?46:54;
-        TitleText.FontSize=tiny?20:shorter?26:28;
+        TitleText.FontSize=tiny?20:shorter?25:30;
         Stats.Height=tiny?56:shorter?84:96;
         Metrics.Margin=new Thickness(0,tiny?0:14,0,tiny?0:14);
         foreach(var icon in new[]{StatIcon0,StatIcon1,StatIcon2,StatIcon3})icon.Visibility=V(!narrow);
@@ -192,9 +192,9 @@ public partial class MainWindow
     }
     void UpdateIdentityHeading(){
         var scope=Setup.Visibility==Visibility.Visible?null:report?.Run.Scope;
-        Company.Text=apiCompany?.Name??scope?.Company??Or(Companies.Text,"Chọn hồ sơ doanh nghiệp");
+        Company.Text=activeCompany?.Name??scope?.Company??Or(Companies.Text,"Chọn hồ sơ doanh nghiệp");
         Company.ToolTip=Company.Text;
-        Seller.Text="MST  "+(apiCompany?.Tax??scope?.Tax??Tax.Text);
+        Seller.Text="MST  "+(activeCompany?.Tax??scope?.Tax??Tax.Text);
     }
     void ShowReport(Audit? a){
         if(report?.Run.Id!=a?.Run.Id){chosenKeys.Clear();selectedExtras.Clear();foreach(var col in Results.Columns)col.SortDirection=null;}
@@ -210,10 +210,14 @@ public partial class MainWindow
         var s=r?.Scope;
         UpdateIdentityHeading();
         bool api=s?.Mode=="Api",viet=s?.Provider=="VIETTEL";
-        ServiceLabel.Text=apiCompany!=null?"Viettel S-Invoice":ProviderName.Text;
+        ServiceLabel.Text=activeCompany!=null?"Viettel S-Invoice":ProviderName.Text;
         bool saved=apiCompany!=null&&new ApiCatalog(home).Has(apiCompany);
         Dot.Fill=ColorOf(saved?"#08AB7D":"#ADB8C8");
         Service.ToolTip=saved?"Đã cấu hình · Chưa kiểm tra phiên đăng nhập":"Chưa ghi nhớ mật khẩu API";
+        if(apiCompany!=null&&testedAccounts.TryGetValue((apiCompany.Tax,apiCompany.User),out var tested)){
+            Dot.Fill=ColorOf("#08AB7D");Service.ToolTip=$"Thử kết nối thành công lúc {tested:HH:mm dd/MM/yyyy}";
+            ServiceLabel.Text="Viettel · Đã thử "+tested.ToString("HH:mm");
+        }
         Period.Text=r==null?(apiCompany==null?"Chọn công ty và nguồn để bắt đầu.":"Viettel S-Invoice · API"):s!.Label+" · "+(api?"API":s.Channel)+"  ·  Cập nhật lúc "+DateTimeOffset.Parse(r.Started).ToOffset(TimeSpan.FromHours(7)).ToString("HH:mm, dd/MM/yyyy");
         bool partial=api&&ApiSettings.HasGaps(r?.State);
         if(api&&r?.State==ApiSettings.MatchedState)Period.Text="Đã đối soát hóa đơn có số · "+Period.Text;
@@ -222,7 +226,7 @@ public partial class MainWindow
         Period.ToolTip=r?.Note;
         RangeLabel.Text=s==null?"Kỳ hóa đơn":$"{s.From:dd/MM/yyyy} – {s.To:dd/MM/yyyy}";
         GoodLabel.Text=api?"Đủ XML và PDF":"XML đã xác minh";
-        NavCount.Text=(a?.Items.Count(RequiresAttention)??0).ToString();
+        SyncCounts();
         Badge.Visibility=V(Brand.Visibility==Visibility.Visible&&NavCount.Text!="0");
         ReadTax.Visibility=V(viet);SyncTax.Visibility=V(viet&&(s!.Mode=="Web"&&a!.Issued||api&&a!.Items.Any(i=>i.PublicationDay!=null)));
         FieldInfo.Visibility=V(viet);
@@ -294,7 +298,7 @@ public partial class MainWindow
         }
         foreach(var f in issuedFields)f.Column.Visibility=Visibility.Collapsed;
         IssuedPanel.Visibility=SyncPortal.Visibility=Visibility.Collapsed;
-        if(Nav.SelectedIndex==0)Stats.Visibility=Visibility.Visible;
+        if(here==ViewId.Sales)Stats.Visibility=Visibility.Visible;
         FieldInfo.Visibility=V(report?.Run.Scope.Provider=="VIETTEL");
         Results.FrozenColumnCount=0;ColCheck.Width=51;
         ColBadge.Header=HasPortal?"Tình trạng tệp":"Trạng thái";
@@ -363,7 +367,7 @@ public partial class MainWindow
             if(day==null)return false;
             return (fromLimit==null||day>=fromLimit)&&(toLimit==null||day<=toLimit);
         }
-        var data=(report?.Items??[]).Where(i=>(Nav.SelectedIndex!=2||RequiresAttention(i))&&Accept(i,FilterBox.SelectedIndex)&&InRange(i)&&criteria.Includes(i)&&
+        var data=(report?.Items??[]).Where(i=>(here!=ViewId.Review||RequiresAttention(i))&&Accept(i,FilterBox.SelectedIndex)&&InRange(i)&&criteria.Includes(i)&&
             (i.Matches(needle)||HasPortal&&(CheckedRow.Norm(DisplayRow.StatusOf(i)).Contains(needle)||
                 CheckedRow.Norm(i.Entry.Preview?.BuyerPerson??"").Contains(needle))));
         object? Order(CheckedRow i)=>sort switch{

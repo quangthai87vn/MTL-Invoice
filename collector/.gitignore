@@ -13,3 +13,12 @@ profiles.json
 doi-chieu.csv
 can-kiem-tra.csv
 __pycache__/
+
+# Company profiles, incoming ledgers, backups and protected local mail data
+companies-v1.json*
+incoming-v1.json*
+incoming.lock
+**/Mua-vao-*/
+**/Before-merge/
+**/Sao-luu-chi-muc/
+*.dpapi

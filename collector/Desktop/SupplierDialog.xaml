@@ -1,0 +1,47 @@
+<Window x:Class="Collector.SupplierDialog" x:ClassModifier="internal"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ Title="Danh bạ nhà cung cấp" Width="1130" Height="660" MinWidth="680" MinHeight="450"
+ WindowStartupLocation="CenterOwner" Background="White" Foreground="{StaticResource Ink}"
+ FontFamily="Segoe UI" FontSize="14" Language="vi-VN" UseLayoutRounding="True">
+ <Window.Resources>
+  <Style x:Key="CellText" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+   <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+   <Setter Property="ToolTip" Value="{Binding Text,RelativeSource={RelativeSource Self}}"/>
+  </Style>
+ </Window.Resources>
+ <Border Background="White" Padding="22,16"><DockPanel>
+  <StackPanel DockPanel.Dock="Top">
+   <TextBlock Text="Danh bạ nhà cung cấp" FontSize="22" FontWeight="Bold"/>
+   <TextBlock x:Name="ScopeLine" Margin="0,5,0,12" Foreground="#536580" TextWrapping="Wrap"/>
+   <DockPanel Height="42" Margin="0,0,0,10">
+    <Button x:Name="Emails" Style="{StaticResource BookTab}" Click="SwitchTab"/>
+    <Button x:Name="Sites" Style="{StaticResource BookTab}" Click="SwitchTab"/>
+    <Grid Margin="12,0,0,0" MaxWidth="410" HorizontalAlignment="Stretch">
+     <TextBox Name="Search" TextChanged="FilterChanged" AutomationProperties.Name="Tìm trong danh bạ"/>
+     <TextBlock Name="Hint" IsHitTestVisible="False" Margin="12,0" VerticalAlignment="Center" Foreground="#71839B"
+        Text="Tìm email, MST, tên doanh nghiệp, tên miền…" TextTrimming="CharacterEllipsis"/>
+    </Grid>
+   </DockPanel>
+  </StackPanel>
+  <StackPanel DockPanel.Dock="Bottom">
+   <Border Background="#EDF4FF" CornerRadius="8" Padding="12,9" Margin="0,10,0,12">
+    <TextBlock Name="Info" TextWrapping="Wrap" FontSize="13" Foreground="#254D78"/>
+   </Border>
+   <DockPanel>
+    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+     <Button IsCancel="True" Content="Đóng" Margin="0,0,10,0"/>
+     <Button Name="Change" Click="ChangePermission" Margin="0,0,10,0"/>
+     <Button Style="{StaticResource Primary}" Name="Go" Click="OpenSelection"/>
+    </StackPanel>
+    <TextBlock Name="CountLine" VerticalAlignment="Center" Foreground="#536580" TextTrimming="CharacterEllipsis"/>
+   </DockPanel>
+  </StackPanel>
+  <Border BorderBrush="{StaticResource Line}" BorderThickness="1">
+   <Grid>
+    <DataGrid Name="Table" SelectionChanged="Selected" MouseDoubleClick="OpenRow" CanUserReorderColumns="False"/>
+    <TextBlock Name="Empty" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="#536580" TextWrapping="Wrap"/>
+   </Grid>
+  </Border>
+ </DockPanel></Border>
+</Window>

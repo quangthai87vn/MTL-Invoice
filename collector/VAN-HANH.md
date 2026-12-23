@@ -1,46 +1,187 @@
-# Vận hành MTL Invoice Collector C5
+# Sổ tay vận hành MTL Invoice Collector
 
-**Viettel API r5.4.1 · Windows x64 · Hóa đơn bán ra**
+**Collector C5 · 5.5.0 · Windows x64 · Viettel API r5.4.1**
 
-Dùng Collector để tải XML và PDF, đối chiếu với danh sách của nhà cung cấp, lưu theo từng công ty và xuất báo cáo. Collector không lập, ký, gửi hay hủy hóa đơn trên Viettel.
+Trước mỗi lượt, kiểm tra tên công ty và mã số thuế (MST) trên thanh trên cùng. Nếu công ty có nhiều chi nhánh, đối chiếu cả ba số sau dấu gạch ngang.
 
-> **Thao tác hằng ngày** — Chọn công ty và kiểm tra MST → **Tải hóa đơn** → chọn ngày lập → **Tải hóa đơn** → **Xem hóa đơn** → kiểm tra phạm vi, tệp và trạng thái trước khi xuất.
-
-## Cài trên máy mới
-
-1. Tải **MTL.Invoice.Collector-win-x64.zip** của bản **collector-c5-api-r5.4.1** trên GitHub Releases. Chọn đúng gói Windows, tránh chọn hai gói *Source code*. Nếu cần đối chiếu, chạy `Get-FileHash .\MTL.Invoice.Collector-win-x64.zip -Algorithm SHA256` trong PowerShell tại thư mục tải và so cả chuỗi với tệp `.sha256` cùng bản.
-2. Giải nén toàn bộ vào thư mục mới. Mở **MTL-Collector → MTL.Invoice.Collector.exe**. Giữ các DLL và thư mục `.playwright` bên cạnh ứng dụng. Gói đã kèm .NET. Dùng API cần Internet. Trình duyệt chỉ cần cho chức năng Web.
-3. Kiểm tra tiêu đề **C5 · API r5.4.1**. Nếu nâng cấp, hãy hoàn tất lượt đang chạy, đóng bản cũ và sao lưu kho trước. Không chạy hai bản trên cùng một kho.
-4. Nếu cần lịch sử cũ, đọc mục **Sao lưu và chuyển máy** trước khi tạo hồ sơ. Nếu chỉ cần tải mới, tiếp tục bên dưới.
-
-## Thiết lập từng công ty
-
-1. Vào **Công ty & API → Thêm công ty**. Nhập tên và **MST người bán** đúng chi nhánh, giữ cả số 0 ở đầu. Một MST có một hồ sơ. Nếu MST đã có, mở hồ sơ đó để sửa. Khi đổi MST, hãy tạo công ty mới.
-2. Ở **Thư mục lưu**, chọn thư mục cha có sẵn trên ổ cục bộ cho phép ghi, ví dụ `D:\HoaDonBanRa`. Chọn ngoài OneDrive, thư mục chương trình, mã nguồn và kho mua vào. Collector tạo thư mục riêng dạng `Viettel-<MST>`. Nhiều công ty có thể dùng chung thư mục cha.
-3. Nhập tên đăng nhập và mật khẩu S-Invoice. Chọn **Ghi nhớ trên tài khoản Windows này** nếu dùng tài khoản Windows riêng. Mật khẩu đã lưu có thể để trống khi sửa cùng tên đăng nhập. Bỏ ghi nhớ, nhập mật khẩu và lưu để dùng một lượt. **Quên mật khẩu** xóa thông tin ghi nhớ của hồ sơ trên máy.
-4. Mở **Kỳ và bộ lọc tải thử**, chọn một ngày đã biết có hóa đơn. **Kiểm tra kết nối** kiểm tra xác thực và truy vấn trang đầu. **Tải thử 20 HĐ** kiểm tra thêm việc lấy tệp. Bấm **Mở thư mục thử** để xem kết quả.
-5. Bấm **Lưu công ty**, chọn công ty cần dùng rồi kiểm tra lại tên, MST và đường dẫn ở trang tải. Nhãn **Đã cấu hình** chỉ cho biết có thông tin để đăng nhập. Quyền API được kiểm tra khi gửi yêu cầu.
-
-| Mục đích | Nút cần dùng | Kết quả |
+| Việc cần làm | Bắt đầu từ đâu | Kiểm tra trước khi kết thúc |
 | --- | --- | --- |
-| Xem tài khoản có truy vấn được | Kiểm tra kết nối | Không tải tệp vào kho |
-| Thử ít hóa đơn | Tải thử 20 HĐ | Tối đa 20 hóa đơn, lưu riêng |
-| Thử mọi trang | Tùy chọn nâng cao → Thử mọi trang ngoài kho | Kết quả thử ngoài lịch sử chính |
-| Lưu chính thức cho công ty | Tải hóa đơn → Tải hóa đơn | Đọc các trang theo bộ lọc, lưu vào kho công ty |
+| Nhận hóa đơn nhà cung cấp gửi | **Hóa đơn đầu vào → Quét ngay** | MST người mua, hộp thư, ngày nhận và số XML đủ điều kiện |
+| Tìm thư của một người bán | **Hóa đơn đầu vào → Danh bạ** | Đúng cặp email gửi và MST người bán |
+| Tải hóa đơn công ty đã phát hành | **Hóa đơn đầu ra → Tải hóa đơn** | MST người bán, ngày lập, phạm vi đã xác nhận và cặp XML/PDF |
+| Xử lý chênh lệch | **Cần kiểm tra → Đầu vào** hoặc **Đầu ra** | Mở từng dòng để xem lý do và nguồn chứng từ |
+| Lập bảng kê tháng | Mở đúng sổ, đặt bộ lọc rồi chọn **Xuất Excel** | Đúng kỳ, phạm vi, đồng tiền và số hóa đơn thực xuất |
+| Xem một lượt trước đây | **Lịch sử thu thập → Xem kết quả** | Đúng công ty, nguồn, thời điểm và bộ lọc |
 
-Các tệp thử nằm dưới `%LOCALAPPDATA%\MTL Invoice Collector\ApiTests\Viettel`. Nếu dùng tài khoản thật, các tệp thử cũng chứa dữ liệu kinh doanh. Muốn xuất Excel từ dữ liệu đó, hãy chạy tải chính thức.
+> **Một ví dụ để chọn đúng sổ.** Nhà cung cấp gửi cho bạn liên kết MISA qua email thì vào **Hóa đơn đầu vào**. Khi công ty bạn dùng MISA để phát hành và muốn lấy XML bán ra, vào **… → Web và tệp**. Collector chỉ thu thập và đối chiếu, không lập, ký, phát hành hay hủy hóa đơn trên cổng.
 
-## Tải một ngày, tháng hoặc năm
+## Cài đặt và nâng cấp
 
-1. Bấm tên công ty ở thanh trên nếu cần chuyển đơn vị. Vào **Tải hóa đơn**. Màn hình này dùng Viettel API. Nếu nút chính ghi **Cấu hình API**, chọn hoặc hoàn thiện hồ sơ trước.
+Nếu đã có dữ liệu, chờ các lượt quét và tải kết thúc. Đóng bản cũ và sao lưu các kho cùng thư mục cấu hình trước khi nâng cấp. Chỉ mở một phiên Collector trên cùng kho.
+
+| Gói nhận được | Cách mở |
+| --- | --- |
+| **MTL.Invoice.Collector-5.5.0-win-x64-Setup.exe** | Chạy bộ cài bằng tài khoản Windows sẽ làm việc. Giữ thư mục chương trình mặc định. Sau khi cài, mở **MTL Invoice Collector** trong menu Start. |
+| **MTL.Invoice.Collector-win-x64.zip** | Giải nén toàn bộ vào thư mục mới. Chạy `MTL-Collector\MTL.Invoice.Collector.exe`. Giữ nguyên DLL, thư mục `.playwright` và các tệp đi kèm. |
+
+Chọn một trong hai gói. Cả hai đã có .NET. Có thể đối chiếu mã SHA-256 trong PowerShell bằng `Get-FileHash .\MTL.Invoice.Collector-win-x64.zip -Algorithm SHA256`. Thay tên tệp nếu kiểm tra bộ cài và so toàn bộ mã với tệp `.sha256` tương ứng.
+
+Kiểm tra tiêu đề **5.5.0**. Mở **Hướng dẫn → Mở hướng dẫn vận hành** để xem sổ tay ngoại tuyến. Dùng **Ctrl + F** để tìm tên nút. IMAP, API và thao tác mở cổng tra cứu cần Internet. Đọc thư đã đồng bộ trong Thunderbird và mở XML trên máy có thể thực hiện ngoại tuyến.
+
+### Khi đã có hồ sơ Collector C5
+
+1. Vào **Công ty & kết nối**. Mở hồ sơ hiện có, kiểm tra MST và thư mục lưu. Nếu thiếu lịch sử, kiểm tra vị trí kho trước khi tạo hồ sơ hoặc tải lại.
+2. Để dùng thêm đầu vào, mở tab **Email** của chính hồ sơ đó. Giữ nguyên cấu hình Viettel đang dùng. Bấm **Áp dụng kết nối** rồi **Lưu công ty**.
+3. Quét lại khoảng ngày cần bổ sung danh bạ. Không dùng bản cũ để ghi tiếp lên chỉ mục đã nâng cấp, vì bản cũ có thể làm mất thông tin người gửi và quyền truy cập cổng mới.
+
+## Công ty và thư mục lưu
+
+1. Vào **Công ty & kết nối → Thêm công ty**. Nhập tên, MST đúng chi nhánh và giữ số 0 ở đầu. Mỗi MST dùng một hồ sơ. Khi sửa tên hoặc kết nối, chọn **Cấu hình** trên hồ sơ có sẵn.
+2. Chọn **Thư mục lưu** là thư mục cha có sẵn trên ổ cục bộ cho phép ghi, ví dụ `D:\HoaDon`. Đặt bên ngoài thư mục chương trình, hồ sơ thư, OneDrive và các kho con. Có thể dùng cùng thư mục cha cho nhiều công ty.
+3. Chỉ nhận hóa đơn mua vào thì thiết lập tab **Email**. Chỉ tải hóa đơn bán ra thì dùng **Viettel S-Invoice**. Có thể cấu hình cả hai. Chọn **Lưu công ty**.
+4. Bấm tên công ty trên thanh trên cùng để chuyển đơn vị. Xem lại MST sau khi chuyển, nhất là khi các công ty dùng chung một địa chỉ nhận thư.
+
+| Dữ liệu | Vị trí tính từ thư mục cha |
+| --- | --- |
+| Hóa đơn mua vào | `Mua-vao-<MST>` chứa XML, `incoming-v1.json`, nguồn nhận, danh bạ, quyền cổng mới và lịch sử quét |
+| Bảng kê mua vào | `Mua-vao-<MST>\Excel` và các bản cũ trong `Excel\Sao lưu Excel` |
+| Hóa đơn bán ra qua API | `Viettel-<MST>\MTL-Collector-Store` chứa chỉ mục, tệp gốc, lịch sử và thông tin đối chiếu |
+| Bản sao để bàn giao | `Viettel-<MST>\Ban-xuat` chứa các tệp XML/PDF theo quy tắc đặt tên đã chọn |
+
+Đổi thư mục cha sẽ đổi vị trí mở của cả hai sổ. Dữ liệu cũ vẫn nằm ở nơi cũ. Kho **Web và tệp** có đường dẫn riêng. Đừng di chuyển hoặc sửa trực tiếp XML, tệp chỉ mục hay tệp khóa trong kho.
+
+## Kết nối hộp thư
+
+Vào **Hóa đơn đầu vào → Cấu hình email → Thêm hộp thư**. Chọn một cách đọc cho từng nguồn. Nếu thư nằm trong một thư mục riêng trên máy chủ, dùng IMAP và chọn đúng thư mục đó.
+
+### IMAP trực tiếp
+
+1. Nhập email nhận hóa đơn. Với **Máy chủ riêng**, nhập tên máy chủ và tên đăng nhập được cấp. Collector dùng TLS trực tiếp ở cổng 993 và yêu cầu STARTTLS ở cổng 143. Dùng mật khẩu ứng dụng nếu hệ thống thư yêu cầu.
+2. Với Google hoặc Microsoft, chọn dịch vụ, nhập Client ID ứng dụng desktop do quản trị viên cấp rồi chọn **Đăng nhập**. Xác nhận đúng tài khoản trong trình duyệt. Quay lại Collector và kiểm tra kết nối.
+3. Chọn **Ghi nhớ trên tài khoản Windows này** nếu muốn dùng lại trên máy cá nhân. Collector dùng DPAPI của tài khoản Windows để bảo vệ thông tin ghi nhớ. Khi không ghi nhớ, phiên sau cần đăng nhập lại.
+4. Bấm **Kiểm tra kết nối**. Chọn INBOX hoặc một thư mục được liệt kê rồi kiểm tra lại. Đặt ngày nhận thư bắt đầu. Mỗi kết nối đọc một thư mục, gồm thư đã đọc và chưa đọc, bỏ qua thư có cờ xóa. Collector mở hộp thư ở chế độ chỉ đọc.
+5. Chọn **Quét thử 20 thư** để xem trước tối đa 20 thư gần nhất trong kỳ. Bước này không mở liên kết hay ghi XML vào kho. Muốn lưu, chọn **Áp dụng kết nối → Lưu công ty**, sau đó **Quét ngay**.
+
+**Dành cho quản trị viên.** Collector dùng `imap.gmail.com` với phạm vi `https://mail.google.com/` cho Google và `outlook.office365.com` với quyền `IMAP.AccessAsUser.All` cho Microsoft. Ứng dụng desktop Microsoft dùng địa chỉ trả về `http://localhost`. Nếu cấu hình Google yêu cầu client secret, cung cấp qua biến môi trường tiến trình `MTL_GOOGLE_DESKTOP_SECRET` trước khi mở ứng dụng. Không nhập secret vào ô Client ID. Gói cài đặt không kèm thông tin đăng ký OAuth.
+
+### Thunderbird trên máy
+
+1. Đồng bộ đầy đủ nội dung INBOX dạng mbox của tài khoản IMAP hoặc POP3 trong Thunderbird. Thư mới chỉ có tiêu đề có thể thiếu tệp đính kèm.
+2. Chọn **Thunderbird trên máy → Tìm lại**, đánh dấu INBOX cần đọc. Nếu một địa chỉ có nhiều hồ sơ, xem tên hồ sơ và đường dẫn trước khi chọn.
+3. Đặt ngày nhận thư sớm nhất. Bấm **Áp dụng kết nối → Lưu công ty** rồi **Quét ngay**. Collector đọc bản trên máy, không yêu cầu mật khẩu Thunderbird.
+
+### Lịch quét và hộp thư dùng chung
+
+- **Tự quét mỗi 5 phút** mặc định tắt trên hồ sơ mới. Khi bật, giữ ứng dụng mở. Lượt theo lịch xử lý các nguồn bật lịch của từng công ty, lần lượt, sau khi lượt trước kết thúc. **Quét ngay** chỉ xử lý công ty đang chọn.
+- **Tải XML qua liên kết** mặc định bật cho công ty mới. Hồ sơ cũ giữ lựa chọn đã lưu. Tắt riêng ở hộp thư nếu chỉ muốn nhận tệp đính kèm. Cổng mới còn cần cấp quyền trong danh bạ.
+- Nếu nhiều công ty dùng chung một hộp thư, thêm và xác nhận nguồn ở từng hồ sơ. Collector kiểm tra MST người mua riêng cho từng công ty.
+- Nếu cùng hộp thư được đọc cả qua IMAP và Thunderbird, dùng **Gộp báo cáo với hộp thư đã xác nhận** cho nguồn thứ hai sau khi xác minh. Việc gộp ảnh hưởng báo cáo riêng theo hộp thư. Cùng một XML chỉ được tính một lần trong báo cáo tổng công ty.
+- **Tạm dừng**, **Bật lại**, **Quên đăng nhập** và **Gỡ** có hiệu lực sau khi lưu công ty. XML và lịch sử đã lưu được giữ lại.
+
+## Quét và kiểm tra đầu vào
+
+1. Chọn **Hóa đơn đầu vào → Quét ngay**. Khi có nhiều kết nối, chọn một nguồn hoặc tất cả kết nối đang bật.
+2. Mở **Kết quả quét**. Xem từng nguồn, số thư đã đọc, XML mới và lỗi. Một nguồn lỗi vẫn có thể đi kèm kết quả thành công từ nguồn khác.
+3. Chọn **Tất cả**, **Đã lưu**, **Cần kiểm tra** hoặc **Chờ tải**. Lọc theo hộp thư, cách đọc, ngày, số hóa đơn, nhà cung cấp hoặc hàng hóa. Mở dòng bằng chuột hoặc Enter để xem **Nguồn nhận**, ngày thư, người gửi, cổng tra cứu và lý do. Nhấn Esc để đóng.
+4. Muốn xem một lần chạy, vào **Lịch sử thu thập → Xem kết quả**. Bấm **Toàn kho** để trở lại sổ. Lịch sử giữ kết quả của lần chạy, việc mở lại XML sẽ kiểm tra tệp hiện có.
+
+### Chọn đúng ngày
+
+Ngày bắt đầu quét áp dụng cho **ngày nhận thư** theo giờ Việt Nam. IMAP ưu tiên thời điểm máy chủ nhận thư, sau đó đến trường Received. Thunderbird ưu tiên Received, sau đó đến Date. Trên sổ, hóa đơn có XML dùng **ngày lập**. Dòng chưa có XML dùng ngày thư.
+
+Ví dụ, hóa đơn lập 31/03 nhưng thư đến 02/04. Để tìm chứng từ, quét hộp thư với ngày bắt đầu không muộn hơn 02/04 rồi lọc tháng 3 trong sổ. Nếu chỉ lọc tháng 4, hóa đơn có thể đã lưu nhưng không hiện ra.
+
+### Đọc số liệu sau khi quét
+
+| Chỉ tiêu | Cách hiểu |
+| --- | --- |
+| Thư đã quét | Số thư đã xử lý trong lượt. IMAP thường chỉ lấy nội dung thư mới, thư cần thử lại hoặc cần bổ sung thông tin. Thunderbird có thể đọc lại cùng thư trong kỳ. |
+| XML mới và trùng | Một thư có thể chứa nhiều XML. Cùng nội dung đến nhiều lần được ghi nhận thêm nguồn, vẫn chỉ có một bản XML trong kho. |
+| Hóa đơn đã lưu | Số XML đủ điều kiện xuất theo bộ lọc trên tất cả các trang. XML còn vấn đề vẫn có thể đang được giữ trong kho. |
+| Cần kiểm tra | Thư nghi có hóa đơn, lỗi nguồn hoặc XML cần đối chiếu. Mở từng dòng để biết bước xử lý. |
+| Chờ tải | Liên kết đã nhận diện ở hộp thư đang tắt tải XML. Cùng một liên kết được gom lại. |
+| Tổng tiền mua vào | Chỉ cộng các hóa đơn đủ điều kiện bằng VND trong phạm vi đang lọc. |
+
+**Ví dụ đối chiếu.** Hai thư gửi lại cùng một XML, một thư khác có ZIP chứa hai XML mới. Nếu cả ba hóa đơn đều đủ điều kiện thì Excel có ba dòng hóa đơn dù đã nhận bốn lượt XML. Nếu một XML thiếu đơn vị tiền tệ, chỉ hai dòng được cộng vào báo cáo. Kiểm tra XML còn lại trong **Cần kiểm tra**.
+
+### Cách lọc thư đầu vào
+
+Collector ưu tiên XML đính kèm và XML trong ZIP, kể cả thư có tiêu đề chung. Khi thiếu tệp, chương trình xét tiêu đề, tên tệp, thông tin trong thư, số hóa đơn, ký hiệu, mã tra cứu và lịch sử gửi. PDF đơn lẻ hoặc từ khóa chung có thể bị bỏ qua. Báo giá và quảng cáo thường bị loại. Nội dung PDF không được dùng để tự ghi tiền vào sổ.
+
+MST người mua trong XML phải trùng hồ sơ, kể cả phần đuôi chi nhánh. XML khác MST bị bỏ qua khi ghi vào công ty đang quét. Thiếu hoặc có nhiều trường định danh thì cần kiểm tra lại.
+
+## Danh bạ nhà cung cấp và cổng mới
+
+### Tìm đúng nhà cung cấp
+
+1. Chọn **Hóa đơn đầu vào → Danh bạ → Email nhà cung cấp**. Số địa chỉ, số nhà cung cấp và số dòng có thể khác nhau.
+2. Tìm theo tên, MST hoặc email. Mỗi dòng ghép một địa chỉ gửi với một MST người bán từ XML đã đối chiếu MST người mua. Cột **Số XML** đếm các bản XML khác nhau, gồm cả bản cần đối chiếu tiền. **Nhận gần nhất** là ngày nhận thư.
+3. Chọn dòng rồi **Xem hóa đơn**. Khi nhiều nhà cung cấp dùng chung địa chỉ gửi, chọn đúng MST. Để xem lại toàn bộ, bấm **Bộ lọc → Xóa bộ lọc** và chọn **Tất cả**.
+
+Danh bạ tự cập nhật sau mỗi lần quét thủ công hoặc theo lịch, riêng cho từng công ty. Người bán mới có thể gửi XML hoặc ZIP ngay. Một doanh nghiệp đổi địa chỉ gửi sẽ có thêm dòng khi nhận được XML phù hợp. Email quen chỉ hỗ trợ lọc thư. Địa chỉ trong trường Từ không chứng minh danh tính, chữ ký hoặc tình trạng hóa đơn.
+
+Sau nâng cấp, quét lại khoảng ngày có thư gốc để bổ sung người gửi. IMAP đọc lại các thư đã ghi nhận XML hoặc cảnh báo còn thiếu địa chỉ trong kỳ nếu thư vẫn có trên máy chủ. XML nhập từ kho cũ có thể thiếu thông tin email.
+
+### Duyệt cổng tra cứu
+
+- Liên kết nhận diện sẵn từ MISA, Bkav, Mắt Bão, VNPT, EasyInvoice và eHoaDonDienTu theo lựa chọn **Tải XML qua liên kết** của hộp thư.
+- Tên miền mới có dấu hiệu tra cứu được ghi nhận để xem xét. Nếu XML đã đính kèm, có thể thấy tên miền trong danh bạ với **Chờ xử lý** bằng 0. Trường hợp này chưa cần cấp quyền để lấy tệp đó.
+
+1. Mở **Danh bạ → Cổng tra cứu**. Kiểm tra tên miền đầy đủ và email gửi với bên bán qua kênh liên hệ đã biết. Nếu chưa chắc chắn, giữ trạng thái **Chưa cho phép**.
+2. Chọn đúng dòng, bấm **Cho phép** và kiểm tra lại MST, email, tên miền trong hộp xác nhận. Quyền chỉ áp dụng cho cặp này ở công ty hiện tại. Địa chỉ khác hoặc tên miền con khác cần xét riêng.
+3. Bật **Tải XML qua liên kết** trên đúng kết nối và lưu công ty nếu cần. Chọn **Quét lại** trong danh bạ để xử lý các nguồn đang bật, hoặc **Quét ngay** để chọn nguồn. Kiểm tra số dòng còn chờ và mở XML nhận được.
+4. Chọn **Rút quyền** khi không còn sử dụng cổng đó. Các XML đã lưu vẫn được giữ.
+
+Cổng mới cần HTTPS. Collector có thể nhận XML, ZIP hoặc trang có một liên kết XML rõ ràng trên cùng tên miền. Nếu cổng yêu cầu đăng nhập, CAPTCHA, JavaScript, chuyển hướng, đổi tên miền hoặc chỉ có IPv6, hãy kiểm tra thư gốc và đề nghị người bán gửi XML. Chỉ mục lưu tên miền và mã băm liên kết, không lưu toàn bộ URL tra cứu.
+
+## Xử lý ngoại lệ đầu vào
+
+| Dấu hiệu | Cách xử lý |
+| --- | --- |
+| Quét xong, không thấy hóa đơn | Kiểm tra công ty, hộp thư, ngày nhận, ngày lập, tab và bộ lọc. Xem **Toàn kho** và số khác MST. Với Thunderbird, đồng bộ cả nội dung rồi **Tìm lại**. |
+| IMAP không có thư mới | Mở toàn kho trước. Lùi ngày nhận nếu cần lấy thư cũ, kiểm tra đúng thư mục và quyền đọc. Đổi thư mục sẽ có mốc quét riêng. |
+| Lỗi kết nối hoặc xác thực | Chọn **Thử lại nguồn này** nếu lỗi mạng. Nếu phiên hết hạn, mở **Cấu hình email → Sửa**, kiểm tra máy chủ, quyền, chứng chỉ rồi đăng nhập lại và lưu. |
+| Chỉ có PDF, XML lỗi hoặc thiếu MST | Xem nguồn nhận, so thư gốc, yêu cầu người bán cung cấp XML phù hợp. Thư IMAP trên 48 MiB hoặc thiếu thông tin kích thước cần xem riêng. |
+| Chờ tải hoặc không tải được | Kiểm tra tùy chọn của hộp thư, quyền cổng mới, hạn liên kết và kết nối. Với cổng dùng trình duyệt, kiểm tra Microsoft Edge. |
+| Cùng khóa khác nội dung | Xem cả hai bản trong `Doi-chieu`. Hai XML cùng MST, mẫu, ký hiệu và số nhưng khác nội dung đều được giữ lại và loại khỏi Excel. |
+| Thay thế, điều chỉnh, ngoại tệ, thiếu đơn vị tiền hoặc chênh số tiền | So chứng từ liên quan với XML gốc và xử lý riêng. Collector không tự quy đổi, gán VND hay cộng cả hai phiên bản. |
+| Tệp mất hoặc SHA-256 thay đổi | Chọn **… → Kiểm tra kho mua vào**. Sao lưu hiện trạng. Quét lại nguồn nếu còn tệp gốc hoặc khôi phục bản sao tin cậy khi đã đóng ứng dụng. |
+
+## Xuất Excel đầu vào
+
+Trên **Hóa đơn đầu vào**, chọn **Xuất Excel** và xác định phạm vi trước khi gửi báo cáo.
+
+| Phạm vi | Khi nào dùng |
+| --- | --- |
+| **Theo bộ lọc** | Xuất một kỳ, một nhà cung cấp hoặc kết quả đang xem. Lấy mọi trang, chỉ gồm các XML đủ điều kiện trong danh sách. Mỗi lần tạo tệp riêng. |
+| **Tổng hợp toàn kho** | Tổng hợp các hóa đơn đủ điều kiện của công ty, kể cả ngoài kỳ đang lọc. Kết quả là `Excel\Hóa đơn.xlsx`. |
+| **Tên hộp thư** | Báo cáo riêng cho nguồn nhận. Cùng XML có thể hiện trong nhiều báo cáo riêng. Dùng báo cáo toàn kho để tránh cộng trùng giữa các hộp thư. |
+
+Đối chiếu số hóa đơn và tổng thanh toán ở trang tính **Hóa đơn**. Trang **Hàng hóa** có nhiều dòng cho một hóa đơn. Đừng cộng lặp tổng hóa đơn khi phân tích theo hàng. Nếu Excel đang mở, đóng tệp rồi xuất lại. Nếu đã sửa báo cáo cũ, đổi tên bản sửa để giữ riêng. Khi thay báo cáo tổng hoặc theo hộp thư, bản trước được chuyển vào **Sao lưu Excel**.
+
+## Tải hóa đơn đầu ra qua Viettel
+
+### Kiểm tra tài khoản
+
+Mở **Công ty & kết nối → Cấu hình → Viettel S-Invoice**. Nhập tên đăng nhập và mật khẩu S-Invoice của đơn vị. Khi sửa cùng tên đăng nhập, có thể để trống mật khẩu đã ghi nhớ. Muốn xóa, chọn **Quên mật khẩu → Lưu công ty**. Nhãn **Đã cấu hình** chỉ cho biết đã có hồ sơ.
+
+| Thao tác | Dữ liệu nhận được |
+| --- | --- |
+| **Kiểm tra kết nối** với một ngày đã biết có hóa đơn | Xác thực và truy vấn trang đầu |
+| **Tải thử 20 HĐ** hoặc **Thử mọi trang ngoài kho** | Tệp thử riêng ở `%LOCALAPPDATA%\MTL Invoice Collector\ApiTests\Viettel`. Dữ liệu thử bằng tài khoản thật cũng cần được bảo vệ. |
+| **Hóa đơn đầu ra → Tải hóa đơn** | Đọc các trang trong phạm vi đã chọn, ghi lịch sử chính thức của công ty và tạo bản xuất |
+
+### Chạy một kỳ
+
+1. Bấm tên công ty ở thanh trên nếu cần chuyển đơn vị. Vào **Hóa đơn đầu ra → Tải hóa đơn**. Màn hình này dùng Viettel API. Nếu nút chính ghi **Cấu hình API**, chọn hoặc hoàn thiện hồ sơ trước.
 2. Chọn mốc nhanh hoặc nhập **Từ ngày lập** và **Đến ngày lập**, tính cả hai ngày. **Năm nay** lấy từ đầu năm đến hôm nay theo giờ Việt Nam. Để lấy năm đã kết thúc, nhập ngày 01/01 và 31/12 của năm đó.
 3. Trong **Tùy chọn nâng cao**, giữ **Tất cả loại** và **Tất cả nhóm** để tra rộng. Chỉ chọn một nhóm nếu cần giới hạn báo cáo. Để trống **Kiểm tra lại phiên bản cả kỳ** khi muốn dùng lại tệp phù hợp. Bật khi cần kiểm tra lại các bản đã lưu.
 4. Chọn **Theo hóa đơn** để đặt tên theo ngày lập, ký hiệu và số, hoặc **Giữ tên gốc** để ưu tiên tên nhà cung cấp. Kiểm tra đường dẫn **Thư mục bản xuất**. Bấm **Tải hóa đơn** một lần.
 5. Theo dõi tháng, trang và số cặp XML/PDF. Collector đọc từ tháng mới đến tháng cũ. Mỗi trang API có tối đa 20 dòng. Số dòng ở chân bảng chỉ thay đổi cách xem. Khi kết thúc, chọn **Xem hóa đơn**.
 
-Muốn xem lại, mở **Lịch sử tải → Xem kết quả** ở đúng công ty và kỳ. Danh sách thuộc từng lượt. Các lượt trùng thời gian có thể dùng chung tệp, vì vậy không cộng số hóa đơn của nhiều lượt để lấy tổng năm.
+Muốn xem lại, mở **Lịch sử thu thập → Xem kết quả** ở đúng công ty và kỳ. Danh sách thuộc từng lượt. Các lượt trùng thời gian có thể dùng chung tệp, vì vậy không cộng số hóa đơn của nhiều lượt để lấy tổng năm.
 
-## Đọc kết quả và đối soát
+## Đối soát kết quả đầu ra
 
 Kiểm tra theo thứ tự **phạm vi kỳ → tệp của từng dòng → trạng thái nghiệp vụ → số được xuất**. Mỗi bước trả lời một câu hỏi khác nhau.
 
@@ -55,9 +196,9 @@ Kiểm tra theo thứ tự **phạm vi kỳ → tệp của từng dòng → tr�
 
 **Ví dụ minh họa.** Có 58 dòng nguồn, trong đó 2 dòng chỉ có ký hiệu kèm số âm. Nếu 56 khóa hợp lệ đều đủ XML và PDF, ứng dụng có thể báo **56/56 đủ cặp**. Hai dòng thiếu số vẫn cần xem trong chi tiết. Không tự gán số và không cộng số dòng báo cáo đối soát vào 58 dòng nguồn.
 
-## Tra cứu và đọc trạng thái
+### Tra cứu và đọc trạng thái
 
-- Mở **Hóa đơn bán ra**. Gõ số hóa đơn, khách hàng hoặc MST. Dùng **Tìm nâng cao** để chọn ngày lập hoặc ngày phát hành, mẫu, ký hiệu, trạng thái hóa đơn, gửi CQT hoặc báo cáo 04SS. Bấm **Tìm kiếm**. Nếu không thấy dòng, chọn **Đặt lại** và kiểm tra lượt trong lịch sử.
+- Mở **Hóa đơn đầu ra**. Gõ số hóa đơn, khách hàng hoặc MST. Dùng **Tìm nâng cao** để chọn ngày lập hoặc ngày phát hành, mẫu, ký hiệu, trạng thái hóa đơn, gửi CQT hoặc báo cáo 04SS. Bấm **Tìm kiếm**. Nếu không thấy dòng, chọn **Đặt lại** và kiểm tra lượt trong lịch sử.
 - **Ngày lập** nằm trong XML. **Ngày phát hành** có thể khác ngày lập, nhất là cuối tháng. Khi so với Viettel, chọn cùng cơ sở ngày, đúng đơn vị, loại và nhóm. Bộ lọc chỉ tìm trong lượt đang mở.
 - Chọn **Cột hiển thị → Hiện đủ 16 cột** rồi cuộn ngang nếu cần. Bấm tiêu đề để sắp xếp. Mở chi tiết bằng nút thông tin hoặc phím Enter. Biểu tượng XML và PDF mở tệp đã lưu.
 - **Đã phát hành**, **Hóa đơn thay thế** và **Bị thay thế** mô tả quan hệ nghiệp vụ. Chọn **Bộ lọc → Thay thế / bị thay** để xem hai phía khi có tham chiếu khớp. Nếu thiếu bản liên quan, tìm thêm kỳ chứa bản gốc hoặc kiểm tra trên Viettel.
@@ -70,20 +211,24 @@ Chọn **Đồng bộ Web** hoặc **… → Đồng bộ trạng thái Viettel*
 
 Collector đối chiếu thông tin nhận diện trước khi ghi trạng thái vào lịch sử cục bộ. Kiểm tra số dòng khớp và nhãn **Dữ liệu cũ**. Đồng bộ không thêm hóa đơn vào lượt. Muốn dùng MISA, thu từ Web hoặc nhập XML/ZIP riêng, mở **… → Web và tệp** ở góc trên bên phải. Chọn lại công ty API để trở về kho Viettel.
 
-## Xuất Excel, XML và PDF
+### Thu thập từ Web hoặc tệp
+
+Trong **… → Web và tệp**, chọn đúng nhà cung cấp và kiểm tra MST trên cổng. Với MISA, mở phân hệ **Phát hành hóa đơn** của đơn vị. Với Viettel, chọn **Hóa đơn đã phát hành** và cùng cơ sở ngày cần đối chiếu. Có thể dùng **Chỉ lập danh sách** để kiểm tra phạm vi trước khi bỏ chọn và **Thu thập XML**. Khi nhập XML/ZIP đã có, chọn đúng lượt danh sách để đối chiếu. Nếu thiếu danh sách nguồn, số tệp đã đọc chưa đủ để kết luận đủ kỳ.
+
+## Bàn giao Excel, XML và PDF đầu ra
 
 | Nhu cầu | Thao tác | Điều cần kiểm tra |
 | --- | --- | --- |
 | Gửi bản đọc của hóa đơn | **Mở thư mục** | Lấy cặp XML và PDF trong `Ban-xuat` theo năm, tháng. Nếu bản sao bị mất, chọn **… → Tạo lại bản xuất**. |
 | Lập bảng kê | **Xuất Excel** | Mặc định lấy các dòng đã lọc trên mọi trang. Muốn xuất riêng, đánh dấu dòng và chọn **Chỉ hóa đơn đã chọn** trong hộp xuất. |
 | Xem lý do chênh lệch | **… → Xuất CSV** | Chọn báo cáo theo bộ lọc hoặc đối chiếu toàn kỳ. Kiểm tra dữ liệu nhạy cảm trước khi chia sẻ. |
-| Bàn giao gói XML | **Gói nhập XML → Mở gói XML** | Kiểm tra kỳ, số XML đủ điều kiện và trạng thái gói. Giữ ZIP cùng `manifest.json`. Dùng **… → Kiểm tra thư mục ZIP** để đối chiếu. |
+| Bàn giao gói XML | **Gói XML bán ra → Mở gói XML** | Kiểm tra kỳ, số XML đủ điều kiện và trạng thái gói. Giữ ZIP cùng `manifest.json`. Dùng **… → Kiểm tra thư mục ZIP** để đối chiếu. |
 
 Trong hộp Excel, chọn từng loại tiền, xem số hóa đơn đủ điều kiện, tổng trước thuế, thuế, tổng thanh toán và lý do loại. Bấm **Lưu Excel…**. Tệp có hai trang tính **Hóa đơn** và **Hàng hóa**. Một hóa đơn có thể có nhiều dòng hàng.
 
 > **Trước khi bàn giao** — Đối chiếu hóa đơn thay thế, bị thay thế và điều chỉnh. Một cặp tệp đủ vẫn có thể bị giữ lại khi xuất Excel. Gói XML có tiêu chí riêng, có thể chứa bản gốc trong khi bản thay thế chờ xem xét. Kiểm tra từng khóa khi nhập. Trạng thái **Đã vào gói** chưa xác nhận đã nhập vào phần mềm khác.
 
-## Xử lý lỗi và tải bù
+### Xử lý lỗi và tải bù
 
 | Tình huống | Việc cần làm |
 | --- | --- |
@@ -97,22 +242,30 @@ Trong hộp Excel, chọn từng loại tiền, xem số hóa đơn đủ điề
 
 Khi cần hỗ trợ, chỉ gửi phiên bản, thời điểm, tên thao tác, kỳ, trang và mã lỗi cần thiết. Kiểm tra nội dung chẩn đoán và che thông tin doanh nghiệp trên ảnh chụp trước khi chia sẻ.
 
+## Nhập dữ liệu MTL Invoice 1.5
+
+1. Đóng ứng dụng 1.5 sau khi đồng bộ. Sao lưu toàn bộ thư mục XML, bao gồm tệp ẩn `.mtl-inbox-*.json`. Giữ bản gốc riêng để đối chiếu.
+2. Chọn công ty đã khai báo đúng MST người mua. Từ sổ đầu vào, chọn **… → Nhập từ MTL Invoice 1.5**. Khi tạo hồ sơ mới, cũng có thể chọn **Nhập từ MTL Invoice 1.5 sau khi lưu công ty** ở tab **Thông tin chung**.
+3. Chọn thư mục gốc đã sao lưu. Đọc số XML phù hợp, trùng, xung đột và bị loại. Gắn từng chỉ mục cũ với đúng hộp thư khi có căn cứ. Nếu chưa rõ, giữ **Không rõ hộp thư**.
+4. Chọn **Xác nhận sao chép và tạo Excel**. Nếu bị gián đoạn, chọn lại cùng thư mục và kiểm tra trước khi xác nhận lại. Đối chiếu số hóa đơn theo từng MST và lý do loại, sau đó quét lại thư gốc nếu cần bổ sung danh bạ.
+
+Kho 1.5 vẫn độc lập. Nếu quay lại phiên bản cũ, đóng bản hợp nhất, dùng kho gốc và bản sao cấu hình trước khi nâng cấp. Giữ riêng dữ liệu phát sinh mới để đối chiếu. Lần lưu cấu hình hợp nhất có thể sao lưu các tệp liên quan trong `Before-merge`. Hãy chủ động sao lưu toàn bộ dữ liệu trước khi đổi phiên bản.
+
 ## Sao lưu và chuyển máy
 
-**Chỉ cài phần mềm** — Mang gói Windows sang máy mới, tạo lại hồ sơ và nhập mật khẩu. Bản phát hành không kèm dữ liệu, lịch sử hay tài khoản của doanh nghiệp.
+Chỉ cần phần mềm thì mang bộ cài hoặc gói ZIP sang máy mới. Muốn có cả lịch sử thì chuyển dữ liệu từng công ty theo các bước sau.
 
-**Mang theo lịch sử API** — Thực hiện riêng cho từng MST.
+1. **Ghi số đối chiếu.** Lưu MST, thư mục cha, hộp thư và ngày bắt đầu. Ghi số XML đủ điều kiện, số cần kiểm tra, tổng tiền trong một kỳ mẫu và số cặp XML/PDF của một lượt bán ra.
+2. **Đóng Collector.** Chờ quét và tải kết thúc. Sao lưu nguyên thư mục `Mua-vao-<MST>` kể cả `incoming-v1.json` và `Viettel-<MST>` kể cả `MTL-Collector-Store`, `collector.sqlite`, `Ban-xuat` và tệp ẩn nếu có. Nếu dùng **Web và tệp**, sao lưu cả kho riêng của nguồn đó. Chỉ chép bảng Excel hoặc `Ban-xuat` sẽ thiếu lịch sử.
+3. **Bảo vệ cấu hình.** Sao lưu riêng `%LOCALAPPDATA%\MTL Invoice Collector` để có thể khôi phục trên máy cũ. Dữ liệu có thông tin doanh nghiệp. Không sao chép mật khẩu giữa các máy, không gửi chỉ mục hoặc thư gốc cho người hỗ trợ.
+4. **Mở kho trên máy mới.** Chép bản sao vào thư mục cha trống trên ổ cục bộ, giữ nguyên tên và cấu trúc. Ví dụ, khi có `D:\HoaDon\Mua-vao-<MST>` và `D:\HoaDon\Viettel-<MST>`, chọn `D:\HoaDon` làm **Thư mục lưu** của hồ sơ đúng MST. Không trộn hai kho đã có dữ liệu.
+5. **Kết nối lại.** Đăng nhập lại IMAP và Viettel khi cần, hoặc đồng bộ Thunderbird và gắn đúng INBOX. Đổi đường dẫn hoặc hồ sơ Thunderbird có thể tạo mã nguồn khác. Kiểm tra các quyền ở **Danh bạ → Cổng tra cứu** trước khi bật lịch.
+6. **Nghiệm thu.** Mở hai sổ và **Lịch sử thu thập**. Chọn **… → Kiểm tra kho mua vào** ở đầu vào và **… → Kiểm tra kho** ở đầu ra. Mở thử một XML và một PDF. So lại số liệu ở bước 1. Nếu không khớp, dừng tải và kiểm tra đường dẫn, bộ lọc và dữ liệu sao chép. Giữ nguyên bản gốc cho đến khi đối chiếu xong.
 
-1. Trên máy cũ, ghi lại thư mục cha, MST, kỳ và số cặp của một lượt để so sánh. Kết thúc mọi lượt tải, đóng Collector và giữ nguyên bản gốc.
-2. Sao lưu nguyên thư mục `Viettel-<MST>`, gồm `MTL-Collector-Store`, `Ban-xuat` nếu có và cả tệp ẩn. Trong kho có chỉ mục `collector.sqlite`, tệp gốc và dữ liệu đối chiếu. Chỉ sao chép `Ban-xuat` sẽ mất phần lịch sử trên máy mới.
-3. Chép bản sao vào thư mục cha mới trên ổ cục bộ, dưới tài khoản Windows sẽ sử dụng Collector. Không trộn với kho đã có. Nếu thư mục đích đã có dữ liệu, chọn thư mục cha trống khác.
-4. Mở bản mới, tạo hoặc sửa hồ sơ đúng MST. Nếu dữ liệu nằm tại `D:\HoaDonBanRa\Viettel-<MST>\MTL-Collector-Store`, chọn **D:\HoaDonBanRa** làm thư mục cha. Kiểm tra đường dẫn kho hiện ra rồi nhập lại thông tin S-Invoice. Mật khẩu ghi nhớ gắn với người dùng Windows và hồ sơ.
-5. Mở **Lịch sử tải**, so kỳ và số cặp với máy cũ. Bấm **… → Kiểm tra kho** và thử mở một XML cùng PDF. Nếu thiếu lịch sử, dừng tải và kiểm tra lại vị trí sao chép. Giữ bản sao lưu đến khi đối chiếu xong.
+## Bàn giao cuối kỳ
 
-### Kiểm tra cuối kỳ
-
-- Đúng công ty, chi nhánh, khoảng ngày và bộ lọc cần báo cáo.
-- Đã xử lý hoặc ghi rõ khoảng chưa xác nhận và các dòng thiếu số.
-- Đã rà soát các cặp thay thế, điều chỉnh, tệp thiếu và tiền tệ.
-- Đã kiểm tra số dòng được xuất, lý do loại và trạng thái gói.
-- Đã sao lưu kho sau khi đóng ứng dụng và kiểm soát người có quyền xem dữ liệu.
+- Xác nhận công ty, chi nhánh, nguồn, cơ sở ngày và phạm vi kỳ trên mỗi báo cáo.
+- Đối chiếu các nguồn lỗi, thư chờ tải, XML chưa đủ điều kiện và khoảng bán ra chưa xác nhận. Ghi rõ phần còn thiếu khi bàn giao.
+- Rà lại hóa đơn thay thế, bị thay thế và điều chỉnh. So số hóa đơn thực xuất và tổng theo từng đồng tiền. Không cộng chồng các lượt tải hoặc các báo cáo riêng theo hộp thư.
+- Kiểm tra gói XML với bảng kê. Đối chiếu nội dung và chữ ký số theo quy trình của đơn vị. SHA-256 giúp kiểm tra tệp có thay đổi, không xác nhận chữ ký hay việc kê khai.
+- Đóng Collector, sao lưu đầy đủ và chỉ chia sẻ đúng tệp cần thiết với người được phép nhận.

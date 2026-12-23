@@ -1,3 +1,4 @@
+global using Store=Collector.Store;
 using Collector;
 using Microsoft.Playwright;
 using System.IO.Compression;
@@ -40,6 +41,8 @@ partial class Program
         throw new Exception("FAIL "+label);
     }
     static async Task Main(string[] args){
+        if(args is ["imap"]){await CheckImap();return;}
+        if(args is ["incoming"]){await CheckIncoming();return;}
         if(args is ["sales",var destination]){SalesChecks(destination);return;}
         if(args is ["sales-readonly",var storePath,var which]){
             using var read=Store.ReadOnly(storePath);

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
-<title>MTL Invoice Collector C5 · Hướng dẫn vận hành</title>
+<title>MTL Invoice Collector C5 · Sổ tay hai chiều</title>
 <style>
 *{box-sizing:border-box}
 html{scroll-padding-top:20px}
@@ -14,7 +14,7 @@ nav{background:#14243b;color:white;position:sticky;top:24px;align-self:start;max
 header{display:flex;align-items:center;gap:12px;margin:0 8px 24px;line-height:1.25;font-size:18px;font-weight:700}
 header b{display:inline-block;background:#da193f;padding:11px 8px;border-radius:11px;font-style:italic;letter-spacing:-1px}
 header small{display:block;margin-top:4px;letter-spacing:3px;font-size:10px;color:#c6d4ea}
-nav a{display:block;padding:9px 10px;border-radius:7px;color:#f5f7fa;text-decoration:none;font-size:14px}
+nav a{display:block;padding:6px 10px;border-radius:7px;color:#f5f7fa;text-decoration:none;font-size:14px}
 nav a:hover,nav a:focus{background:#304460;text-decoration:underline}
 nav p{font-size:13px;margin:20px 10px 0;border-top:1px solid #425270;padding-top:16px;color:#bfcee4}
 article{background:white;border:1px solid #dde5ef;border-radius:16px;padding:clamp(22px,4vw,56px);overflow-wrap:anywhere}
@@ -34,6 +34,9 @@ table{width:100%;border-collapse:collapse;font-size:15px;line-height:1.5;margin:
 th,td{padding:11px 13px;border:1px solid #dae3ef;text-align:left;vertical-align:top}
 th{background:#eaf0fa;color:#1c3962}
 td:first-child{font-weight:600;width:27%}
+article a{color:#1254a0;text-underline-offset:3px}
+article h2:first-of-type{margin-top:28px}
+@media(max-width:540px){article{padding:16px}table{display:block;overflow-x:auto}td,th{min-width:115px}}
 tr:nth-child(even){background:#f7f9fd}
 blockquote{padding:4px 20px;margin:20px 0;border-left:4px solid #d51e41;background:#fff2f4;border-radius:0 8px 8px 0}
 tr,li,blockquote{break-inside:avoid}
@@ -46,7 +49,7 @@ tr,li,blockquote{break-inside:avoid}
 <main>
 <nav aria-label="Mục lục">
 <header><b>MTL</b><div>MTL Invoice<small>COLLECTOR</small></div></header>
-<a href="#dau">Thao tác hằng ngày</a>
+<a href="#dau">Chọn việc cần làm</a>
 <!--TOC-->
 <p>Ctrl + F để tìm nội dung.<br>Ctrl + P để in hoặc lưu PDF.</p>
 </nav>

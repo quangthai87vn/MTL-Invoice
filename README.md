@@ -1,16 +1,35 @@
 # MTL Invoice
 
-MTL Invoice gồm **ba ứng dụng độc lập**. Hãy chọn theo vai trò của doanh nghiệp trên hóa đơn và nơi bạn muốn lấy XML.
+**[Collector C5 · Hướng dẫn vận hành](collector/VAN-HANH.md)** · [Cài đặt và nâng cấp](collector/VAN-HANH.md#cài-đặt-và-nâng-cấp) · [Nhập dữ liệu 1.5](collector/VAN-HANH.md#nhập-dữ-liệu-mtl-invoice-15) · [Chuyển máy](collector/VAN-HANH.md#sao-lưu-và-chuyển-máy)
 
-| Bạn cần làm gì? | Ứng dụng | Nguồn hóa đơn | Kết quả chính |
-|---|---|---|---|
-| Lấy hóa đơn **mua vào** trên máy kế toán | [Windows · MTL Invoice 1.5](#windows-email) | Thư đã đồng bộ trong Thunderbird | XML gốc, Excel tổng hợp và Excel riêng từng hộp thư |
-| Lấy hóa đơn **bán ra** do doanh nghiệp phát hành | [Windows · MTL Invoice Collector C5](#windows-collector) | Viettel S-Invoice, MISA meInvoice hoặc tệp có sẵn | XML, đối chiếu theo hóa đơn, gói ZIP, Excel và CSV |
-| Quét thư **mua vào** liên tục và phân công kế toán theo công ty | [Web · MTL Invoice P6 trên Docker](#web-docker) | Máy chủ kết nối trực tiếp với hộp thư qua IMAP | Sổ từng công ty, đối soát, xử lý ngoại lệ, Excel và nhật ký |
+| Nhu cầu | Ứng dụng | Nguồn dữ liệu |
+| --- | --- | --- |
+| Quản lý hóa đơn đầu vào và đầu ra của nhiều công ty trên Windows | [MTL Invoice Collector C5](#windows-collector) | IMAP trực tiếp, Thunderbird, Viettel S-Invoice, MISA meInvoice, XML và ZIP |
+| Tiếp tục làm việc với kho Thunderbird của bản 1.5 | [MTL Invoice 1.5](#windows-email) | INBOX đồng bộ trên máy |
+| Quét thư mua vào trên máy chủ và phân công kế toán | [MTL Invoice Web P6](#web-docker) | Hộp thư IMAP do máy chủ kết nối |
 
-**Nếu thấy MISA ở cả hai nơi**, hãy nhìn xem ai bán hàng. Khi nhà cung cấp gửi liên kết meInvoice qua email cho bạn, dùng Windows 1.5 hoặc Web P6. Khi công ty bạn là bên bán và cần tải hóa đơn đã phát hành từ tài khoản MISA, dùng Collector C5.
+Ba ứng dụng lưu dữ liệu riêng. Collector có thể nhập bản sao XML từ kho 1.5 theo MST người mua. Web P6 có quy trình nhập lịch sử riêng. Không đưa ZIP XML bán ra vào sổ mua vào.
 
-Ba ứng dụng lưu dữ liệu riêng. Việc đổi kho, quét thư hoặc tải XML ở một ứng dụng không tự cập nhật hai ứng dụng còn lại. Web P6 có quy trình **Nhập lịch sử** cho kho mua vào tương thích. Gói ZIP bán ra của Collector chưa có chức năng nhập vào sổ Web P6.
+<a id="windows-collector"></a>
+
+## Windows · MTL Invoice Collector C5
+
+**5.5.0 · Windows x64 · Viettel API r5.4.1** · [Mã nguồn và cách đóng gói](collector/) · [Sổ tay kế toán](collector/VAN-HANH.md)
+
+Chạy `MTL.Invoice.Collector-5.5.0-win-x64-Setup.exe` để cài cho người dùng Windows hiện tại. Nếu dùng ZIP, giải nén toàn bộ và mở `MTL-Collector\MTL.Invoice.Collector.exe`. Có thể đọc sổ tay ngoại tuyến ngay trong **Hướng dẫn → Mở hướng dẫn vận hành**.
+
+1. Vào **Công ty & kết nối**. Chọn hồ sơ theo MST, bao gồm hậu tố chi nhánh, rồi chọn thư mục cha lưu dữ liệu. Trong cùng thư mục cha, mỗi công ty có kho mua vào và kho Viettel riêng.
+2. Với **hóa đơn đầu vào**, thêm nguồn **Email**, ưu tiên IMAP trực tiếp hoặc chọn Thunderbird trên máy. Bấm **Áp dụng kết nối → Lưu công ty → Hóa đơn đầu vào → Quét ngay**. Kiểm tra từng nguồn trong **Kết quả quét**.
+3. Mở **Danh bạ** để tra theo MST người bán và email gửi. Một địa chỉ có thể gửi thay nhiều doanh nghiệp. Trong **Cổng tra cứu**, xác minh tên miền mới với người bán trước khi cấp quyền cho đúng cặp email và tên miền.
+4. Với **hóa đơn đầu ra**, thiết lập **Viettel S-Invoice**, thử một ngày có dữ liệu rồi chọn **Hóa đơn đầu ra → Tải hóa đơn** để ghi vào kho. Dùng **… → Web và tệp** cho MISA, Viettel Web hoặc XML/ZIP có sẵn.
+5. Mở **Cần kiểm tra**, chọn đúng chiều và xem từng lý do. Khi lập bảng kê tháng, xuất theo bộ lọc trên mọi trang. Trước khi bàn giao đầu ra, kiểm tra cả phạm vi kỳ, các cặp hóa đơn thay thế và số XML thực sự trong gói.
+
+| Cần tra cứu | Tài liệu |
+| --- | --- |
+| Ngày nhận thư, ngày lập, trùng XML và liên kết chờ tải | [Kiểm tra đầu vào](collector/VAN-HANH.md#quét-và-kiểm-tra-đầu-vào) · [Danh bạ và cổng mới](collector/VAN-HANH.md#danh-bạ-nhà-cung-cấp-và-cổng-mới) |
+| Chọn báo cáo theo kỳ hoặc theo từng hộp thư | [Excel đầu vào](collector/VAN-HANH.md#xuất-excel-đầu-vào) |
+| So hóa đơn đã phát hành và tải bù | [Viettel và MISA](collector/HUONG-DAN.md) · [Tệp và bảng kê](collector/C5.md) |
+| Bàn giao chứng từ bán ra | [Đối chiếu XML và ZIP](collector/DOI-CHIEU.md) · [Excel đầu ra](collector/XUAT-EXCEL.md) |
 
 <a id="windows-email"></a>
 
@@ -43,39 +62,6 @@ Mỗi tệp có hai trang tính **Hóa đơn** và **Hàng hóa**, xếp từ c�
 
 [Ảnh màn hình với dữ liệu minh họa](docs/images/tong-quan.png) · [Sao lưu kho và cấu hình](docs/VAN-HANH.md#sao-luu) · [Xử lý sự cố](docs/VAN-HANH.md#su-co)
 
-<a id="windows-collector"></a>
-
-## Windows · MTL Invoice Collector C5
-
-**Hóa đơn bán ra** · Windows x64 · `MTL.Invoice.Collector.exe` · [Mã nguồn](collector/) · [Viettel S-Invoice](collector/C5.md) · [MISA meInvoice](collector/HUONG-DAN.md)
-
-Dùng để kiểm tra các hóa đơn doanh nghiệp đã phát hành. Collector đối chiếu **MST người bán**, mẫu số, ký hiệu và số hóa đơn. Bạn có thể thu thập từ cổng phát hành hoặc làm việc ngoại tuyến với tệp đã có.
-
-### Từ danh sách đến XML
-
-1. Giải nén toàn bộ gói Windows. Chạy `MTL-Collector\MTL.Invoice.Collector.exe`. Trong **Thu thập mới**, chọn nhà cung cấp, tên công ty và MST bán, giữ cả số 0 đầu và hậu tố chi nhánh. Dùng **Chọn kho…** để chọn thư mục cha riêng trên ổ NTFS cục bộ.
-2. Chọn kỳ, mẫu số và ký hiệu. Với **Đăng nhập Web**, tự đăng nhập trong cửa sổ trình duyệt riêng rồi kiểm tra đúng doanh nghiệp. Collector không tự ký, phát hành, gửi cơ quan thuế hoặc thay đổi hóa đơn.
-3. Chọn **Chỉ lập danh sách** để kiểm tra số hóa đơn và các trang nguồn. Bước này chưa tải XML hay tạo ZIP. Bỏ chọn và bấm **Thu thập XML** để nhận tệp. Nếu bị gián đoạn, mở lại đúng lượt trong **Lịch sử** và dùng **Thử lại phần thiếu**.
-4. Mở **Đối chiếu XML** để so tiền trước thuế, thuế GTGT và tổng thanh toán với dữ liệu nguồn khi có. Mở chi tiết từng dòng để xem nguyên nhân thiếu tệp, khác số tiền hoặc cần kiểm tra.
-
-| Nguồn | Cách sử dụng và điểm cần chú ý |
-|---|---|
-| **Viettel S-Invoice** | Nhập địa chỉ HTTPS cổng doanh nghiệp đã xác nhận, không kèm mã phiên. Mở **Hóa đơn đã phát hành**. Kỳ theo ngày phát hành có thể khác ngày lập trong XML. Tab **Theo Viettel** hiển thị gửi CQT, mã CQT, kê khai thuế và chuyển đổi. |
-| **MISA meInvoice** | Vào **Phát hành hóa đơn** của đúng đơn vị và chọn đúng loại hóa đơn. Nếu MISA chuẩn bị tệp nền mà Collector chưa xác định được tệp của lượt đó, tải XML hoặc ZIP thủ công và dùng nguồn tệp. |
-| **Tệp trên máy** | Đọc XML hoặc ZIP đã tải. Có thể kèm bảng kê CSV/XLSX để so danh sách kỳ vọng. Khi thiếu danh sách nguồn, số tệp đọc được chưa đủ để khẳng định đã thu đủ kỳ. |
-
-Với Viettel, **Đọc lại mã từ kho** đọc trường `MCCQT` từ XML đã lưu. **Đồng bộ trạng thái Viettel** cần phiên Web của đúng đơn vị và cập nhật thông tin cho lượt đã có mà không tải lại toàn bộ XML. Nếu thiếu bằng chứng, xem chi tiết nguồn thay vì suy đoán theo màu biểu tượng.
-
-### Kiểm tra và bàn giao
-
-- **Kiểm tra kho** đối chiếu tệp với khóa hóa đơn và mã băm SHA-256. Cùng khóa nhưng khác nội dung cần kiểm tra. Trạng thái tệp và quan hệ **thay thế**, **bị thay thế**, **điều chỉnh** được theo dõi riêng.
-- **Xem gói XML** cho biết tệp nào thực sự có trong ZIP. Số hóa đơn nguồn, số XML đạt kiểm tra và số tệp trong gói có thể khác nhau. Kiểm tra danh sách bị giữ lại và tùy chọn chỉ đóng gói tệp mới.
-- **Xuất Excel** lấy toàn bộ kết quả lọc qua các trang hoặc các dòng được chọn. Mỗi tệp dùng một loại tiền và có hai trang tính **Hóa đơn**, **Hàng hóa**. Dùng **CSV** cho báo cáo đối chiếu.
-- **Mở XML** đưa bạn đến thư mục chứa XML gốc. Ví dụ, nếu chọn kho tại `D:\BanRa`, XML Viettel nằm dưới `D:\BanRa\MTL-Collector-Store\VIETTEL\<MST>\<năm>\<tháng>\XML`. Năm và tháng lấy theo ngày lập trong XML.
-- Khi đổi kho, tệp và lịch sử cũ vẫn ở kho trước. Đóng ứng dụng rồi sao lưu cả kho và `%LOCALAPPDATA%\MTL Invoice Collector`.
-
-[Đọc trạng thái, đối chiếu XML và kiểm tra ZIP](collector/DOI-CHIEU.md) · [Xuất Excel bán ra](collector/XUAT-EXCEL.md) · [Kiểm thử MST và đổi kho](collector/NGHIEM-THU-MST-KHO.md)
-
 <a id="web-docker"></a>
 
 ## Web · MTL Invoice P6 trên Docker
@@ -96,7 +82,7 @@ Xem [quyền của bốn vai trò](docs/WEB.md#phan-quyen), [cách xử lý chê
 | Thành phần | Cách bắt đầu | Kiểm tra và cập nhật |
 |---|---|---|
 | Windows · Email | Dùng .NET SDK 10 trên Windows x64 theo [hướng dẫn biên dịch](docs/PHAT-TRIEN.md) | [Sao lưu chỉ mục, cấu hình và XML](docs/VAN-HANH.md#sao-luu) |
-| Windows · Collector | Dùng PowerShell 7 và .NET SDK 10 trên Windows x64. Từ thư mục gốc chạy `.\collector\build.ps1` | Lấy `MTL.Invoice.Collector-win-x64.zip` trong `collector/dist/<thời điểm>/`. Xem [kiểm thử C5](collector/NGHIEM-THU-C5.md) và [kiểm thử Excel](collector/NGHIEM-THU-EXCEL.md) |
+| Windows · Collector | Dùng PowerShell 7 và .NET SDK 10 trên Windows x64. Từ thư mục gốc chạy `.\collector\build.ps1` cho ZIP, thêm `-Installer` với Inno Setup 6 để tạo cả bộ cài EXE | Lấy gói và SHA-256 trong `collector/dist/<thời điểm>/`. Xem [kiểm thử C5](collector/NGHIEM-THU-C5.md) và [kiểm thử Excel](collector/NGHIEM-THU-EXCEL.md) |
 | Web Docker · P6 | [Cài mới tách biệt](docs/P6-DEPLOYMENT.md#cài-mới-tách-biệt-với-bản-đang-chạy) hoặc [nâng từ P5](docs/P6-DEPLOYMENT.md#nâng-cấp-tại-chỗ-từ-p5) | [Quản trị P6](docs/P6-IMPLEMENTATION.md) · [Chuyển quyền](docs/P6-MIGRATION.md) · [Sao lưu và quay lui](docs/P6-ROLLBACK.md) |
 
 > **Trước khi nâng Web**, sao lưu dữ liệu và khóa. Sau khi nâng từ P5, người dùng đăng nhập lại. Admin công ty cũ giữ phạm vi đã phân công cho đến khi được duyệt chuyển quyền. Với bản dùng mật khẩu chung hoặc còn `.local/web_password`, giữ nguyên bộ cài cũ và dựng hệ thống mới tách biệt. Không chạy `git pull` hoặc `deploy/update.sh` trực tiếp trên kho đó.
