@@ -1,4 +1,4 @@
-# MTL Invoice Collector C5 · 5.6.0
+# MTL Invoice Collector C5 · 5.6.1
 
 **Windows x64 · Hóa đơn đầu vào và đầu ra · Viettel API r5.4.1**
 
@@ -23,11 +23,33 @@ pwsh -NoProfile -File .\collector\build.ps1 -Installer
 
 Nếu chỉ cần ZIP, bỏ `-Installer`. Mỗi lượt tạo một thư mục mới bên dưới `collector/dist/`. Thư mục này có các tệp dành cho người dùng và các kết quả kiểm thử riêng.
 
-- `MTL.Invoice.Collector-5.6.0-win-x64-Setup.exe` cài theo người dùng, tạo lối tắt trong menu Start.
+- `MTL.Invoice.Collector-5.6.1-win-x64-Setup.exe` cài theo người dùng, tạo lối tắt trong menu Start.
 - `MTL.Invoice.Collector-win-x64.zip` chạy sau khi giải nén đầy đủ. Giữ thư mục `.playwright`, các DLL và tài liệu bên cạnh `MTL.Invoice.Collector.exe`.
 - Mỗi gói có tệp `.sha256`. Chỉ bàn giao gói cần dùng và mã băm tương ứng. Các kho mẫu, tệp thử, báo cáo kỹ thuật và ảnh màn hình nằm ngoài gói.
 
 Script khôi phục gói theo khóa phiên bản, biên dịch, chạy bộ thử, tạo sổ tay HTML từ `VAN-HANH.md`, khởi động WPF từ ZIP giải nén và xác minh các bộ mẫu. Khi dùng `-Installer`, script còn chạy chính bộ cài trong thư mục thử với chế độ chỉ giải nén và so SHA-256 của từng tệp. Chế độ này không tạo lối tắt hoặc đăng ký gỡ cài đặt. `-SkipChecks` dành cho đóng gói nhanh, bỏ qua các bộ thử nghiệp vụ và tạo mẫu.
+
+## Phát hành bản tự cập nhật
+
+1. Dùng tài khoản Windows phát hành đã tạo khóa ký Collector. Cập nhật phiên bản dạng `X.Y.Z` trong `Directory.Build.props`, đồng bộ tài liệu và chạy từ thư mục gốc kho mã.
+
+~~~powershell
+pwsh -NoProfile -File .\collector\build.ps1 -Installer -SignUpdate
+~~~
+
+2. Chờ chương trình kiểm thử, giải nén bộ cài thử, ký và xác minh tệp. Kiểm tra hai dòng kết quả `PASS installer matches embedded publisher and declared version` và `PASS signed Setup staged from simulated release and verified offline`. Tùy chọn `-SignUpdate` dừng bản dựng nếu thiếu khóa ký. Bản dựng đầy đủ có `-Installer` tự ký khi có đúng khóa. Bản bỏ qua kiểm thử không được ký.
+3. Tạo GitHub Release trên kho `quangthai87vn/MTL-Invoice`, trỏ vào commit phát hành. Đặt thẻ **collector-c5-vX.Y.Z** với ba thành phần số khớp phiên bản bộ cài. Đính kèm đủ năm tệp sau từ cùng một lần dựng, không sửa tên hay nội dung.
+
+| Tệp | Công dụng |
+| --- | --- |
+| `MTL.Invoice.Collector-X.Y.Z-win-x64-Setup.exe` | Cài mới và nâng cấp |
+| `MTL.Invoice.Collector-X.Y.Z-win-x64-Setup.exe.sha256` | Mã SHA-256 và tên bộ cài, một dòng kết thúc bằng LF |
+| `MTL.Invoice.Collector-X.Y.Z-win-x64-Setup.exe.sig` | Chữ ký ECDSA P-256 / SHA-256 dạng P1363 cho nội dung tệp SHA-256 |
+| `MTL.Invoice.Collector-win-x64.zip` | Bản di động |
+| `MTL.Invoice.Collector-win-x64.zip.sha256` | Kiểm tra bản di động |
+
+4. Xác minh tên, kích thước và mã băm trên GitHub trước khi công bố bản ổn định. Collector kiểm tra 50 Release gần nhất, bỏ bản nháp, bản thử và thẻ sản phẩm khác. Bản cài từ 5.6.1 tự tải bộ cài đã xác minh khi mở hoặc mỗi 6 giờ. Bản ZIP chỉ kiểm tra thủ công. Mở **… → Cập nhật phần mềm** để kiểm tra ngay.
+5. Khóa ký riêng `MTL.Invoice.Collector.Release.1` nằm trong kho khóa CNG của tài khoản phát hành trên máy đã khởi tạo. Khóa được tạo với chính sách không xuất. Giữ máy và tài khoản phát hành hoạt động. Khóa công khai trong `Core/UpdateKey.txt` được nhúng vào ứng dụng. Nếu đổi máy ký hoặc thay khóa, cần phát hành bước chuyển tiếp có chữ ký khóa cũ trước, hoặc yêu cầu người dùng cài lại thủ công nếu mất khóa. Chữ ký này được Collector kiểm tra, độc lập với Authenticode của Windows.
 
 ## Kiểm thử từng luồng
 

@@ -239,6 +239,7 @@ public partial class MainWindow
     }
     void HelpClick(object sender,RoutedEventArgs e){
         Pane("Cách đọc kết quả","Mở một dòng bằng chuột hoặc Enter. Nhấn Esc để quay lại.");
+        ActionButton("Cập nhật phần mềm",ShowUpdates);
         var guide=Path.Combine(AppContext.BaseDirectory,"VAN-HANH.html");
         if(File.Exists(guide)){
             ActionButton("Mở hướng dẫn vận hành",()=>System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(guide){UseShellExecute=true}));

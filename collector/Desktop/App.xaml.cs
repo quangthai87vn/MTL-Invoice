@@ -18,6 +18,11 @@ public partial class App : Application
             return;
         }
         bool smoke=e.Args is ["--smoke"];
+        if(!smoke&&Mutex.TryOpenExisting(@"Local\MTL-Collector-C84D469B-Setup",out var setup)){
+            setup.Dispose();
+            MessageBox.Show("Collector đang cài đặt. Hãy mở lại sau khi hoàn tất.","MTL Invoice Collector");
+            Shutdown(0);return;
+        }
         try{
             var w=new MainWindow(smoke);MainWindow=w;
             w.Show();

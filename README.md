@@ -14,9 +14,11 @@ Ba ứng dụng lưu dữ liệu riêng. Collector có thể nhập bản sao XM
 
 ## Windows · MTL Invoice Collector C5
 
-**5.6.0 · Windows x64 · Viettel API r5.4.1** · [Mã nguồn và cách đóng gói](collector/) · [Sổ tay kế toán](collector/VAN-HANH.md)
+**5.6.1 · Windows x64 · Viettel API r5.4.1** · [Mã nguồn và cách đóng gói](collector/) · [Sổ tay kế toán](collector/VAN-HANH.md)
 
-Chạy `MTL.Invoice.Collector-5.6.0-win-x64-Setup.exe` để cài cho người dùng Windows hiện tại. Nếu dùng ZIP, giải nén toàn bộ và mở `MTL-Collector\MTL.Invoice.Collector.exe`. Có thể đọc sổ tay ngoại tuyến ngay trong **Hướng dẫn → Mở hướng dẫn vận hành**.
+Chạy `MTL.Invoice.Collector-5.6.1-win-x64-Setup.exe` để cài cho người dùng Windows hiện tại. Nếu dùng ZIP, giải nén toàn bộ và mở `MTL-Collector\MTL.Invoice.Collector.exe`. Có thể đọc sổ tay ngoại tuyến ngay trong **Hướng dẫn → Mở hướng dẫn vận hành**.
+
+Bản Setup từ 5.6.1 tự tải bản ổn định đã ký trên GitHub và cài khi đóng ứng dụng. Vào **… → Cập nhật phần mềm** để kiểm tra hoặc đổi tùy chọn. Cần cài Setup một lần khi nâng từ 5.6.0 trở về trước. Bản ZIP kiểm tra thủ công.
 
 1. Vào **Công ty & kết nối**. Chọn hồ sơ theo MST, bao gồm hậu tố chi nhánh, rồi chọn thư mục cha lưu dữ liệu. Trong cùng thư mục cha, mỗi công ty có kho mua vào và kho Viettel riêng.
 2. Với **hóa đơn đầu vào**, thêm nguồn **Email**, ưu tiên IMAP trực tiếp hoặc chọn Thunderbird trên máy. Bấm **Áp dụng kết nối → Lưu công ty → Hóa đơn đầu vào → Quét email**. Kiểm tra từng nguồn trong **Kết quả quét**. Mở **Thiếu tệp → Tải bù** để kiểm tra các PDF chưa có.

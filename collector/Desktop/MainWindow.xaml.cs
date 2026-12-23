@@ -77,7 +77,9 @@ public partial class MainWindow : Window
         if(profiles.Items.Count>0)SelectScope(profiles.Items[0]);else SetControls();
         PickPeriod(2);Naming1.IsChecked=true;
         Go(ViewId.Sales);ShowReport(null);
+        Title=$"MTL Invoice Collector C5 · {ReleaseUpdate.Current} · Viettel API r5.4.1 · Hai chiều hóa đơn";
         Loaded+=Initialize;
+        if(!smoke)Closed+=FinishUpdates;
     }
     async void Initialize(object sender,RoutedEventArgs e){
         Loaded-=Initialize;
@@ -97,12 +99,17 @@ public partial class MainWindow : Window
         vm.Busy=false;vm.Notify();
         if(closing){Close();return;}
         if(smoke) Smoke(this,EventArgs.Empty);
+        else StartUpdates();
     }
     async void Smoke(object? sender,EventArgs e)
     {
         ContentRendered-=Smoke;
         try{
             if(store==null)throw new Exception();
+            ShowUpdates();
+            if(SheetTitle.Text!=UpdateHeading||installed||updateRequest!=null||!Title.Contains(ReleaseUpdate.Current.ToString()))
+                throw new Exception("Portable update view");
+            ClosePane(this,new());
             if(Environment.GetEnvironmentVariable("MTL_COLLECTOR_SMOKE_BROWSER")=="1") await Misa.Smoke();
             foreach(var i in new[]{ViewId.Inbox,ViewId.Download,ViewId.Review,ViewId.History,ViewId.Packages,ViewId.Companies,ViewId.Sales}){Go(i);UpdateLayout();}
             var old=JsonSerializer.Deserialize<Scope>("""{"Company":"Công ty mô phỏng","Tax":"0000000001-001","From":"2026-05-01","To":"2026-05-31","Series":""}""")!;
@@ -490,6 +497,8 @@ public partial class MainWindow : Window
     bool allowClose;
     async void OnClosing(object? sender,CancelEventArgs e){
         schedule.Stop();
+        updateTimer.Stop();
+        updateRequest?.Cancel();
         if(allowClose)return;
         if(vm.Busy){closing=true;cancel?.Cancel();e.Cancel=true;return;}
         ResetOtherMonths();oneTime?.Dispose();webStore?.Dispose();webStore=null;

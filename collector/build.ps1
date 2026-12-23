@@ -1,5 +1,5 @@
 # PowerShell 7, Windows x64, .NET 10 SDK. Only new directories are created.
-param([switch]$SkipChecks,[switch]$Installer)
+param([switch]$SkipChecks,[switch]$Installer,[switch]$SignUpdate)
 $ErrorActionPreference = 'Stop'
 Set-Location -LiteralPath $PSScriptRoot
 $env:DOTNET_CLI_TELEMETRY_OPTOUT='1'
@@ -11,7 +11,11 @@ function Invoke-CollectorTest([string]$Exe,[string]$Test) {
     $p=Start-Process -FilePath $Exe -ArgumentList $Test -PassThru -WindowStyle Hidden
     if (-not $p.WaitForExit(160000) -or $p.ExitCode -ne 0) { throw "Collector $Test failed. Exit $($p.ExitCode)" }
 }
+if($SignUpdate -and (!$Installer -or $SkipChecks)){throw 'Signing requires -Installer with all checks.'}
+$signingName='MTL.Invoice.Collector.Release.1'
 if($Installer){
+    $canSign=[Security.Cryptography.CngKey]::Exists($signingName,[Security.Cryptography.CngProvider]::MicrosoftSoftwareKeyStorageProvider)
+    if(!$canSign -and $SignUpdate){throw 'The Windows publisher key is missing. Run on the original publishing account.'}
     $iscc=Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6/ISCC.exe'
     if(!(Test-Path -LiteralPath $iscc)){ $iscc=(Get-Command ISCC.exe -CommandType Application -ErrorAction Stop).Source }
     $version=([xml](Get-Content -Raw -LiteralPath 'Directory.Build.props')).Project.PropertyGroup.Version
@@ -25,6 +29,8 @@ if(!$SkipChecks){
     Invoke-CollectorDotnet restore Checks --locked-mode
     $testbin=Join-Path $release 'checks'
     Invoke-CollectorDotnet build Checks -c Release -o $testbin --no-restore
+    & "$testbin/Checks.exe" updates | Tee-Object -FilePath "$release/tests-updates.log"
+    if($LASTEXITCODE -ne 0){throw 'Update checks failed'}
     & "$testbin/Checks.exe" imap | Tee-Object -FilePath "$release/tests-imap.log"
     if($LASTEXITCODE -ne 0){throw 'IMAP simulation failed'}
     & "$testbin/Checks.exe" incoming | Tee-Object -FilePath "$release/tests-incoming.log"
@@ -132,4 +138,19 @@ Get-ChildItem -LiteralPath $release -File | Where-Object { $_.Extension -in '.zi
     $sha=(Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
     [IO.File]::WriteAllText($_.FullName+'.sha256',$sha+'  '+$_.Name+[char]10)
     Write-Output "$($_.Name) $($_.Length) $sha"
+}
+if($Installer -and !$SkipChecks -and $canSign){
+    $key=[Security.Cryptography.CngKey]::Open($signingName,[Security.Cryptography.CngProvider]::MicrosoftSoftwareKeyStorageProvider)
+    $signer=[Security.Cryptography.ECDsaCng]::new($key)
+    try{
+        $public=(Get-Content -Raw -LiteralPath 'Core/UpdateKey.txt').Trim()
+        if([Convert]::ToBase64String($signer.ExportSubjectPublicKeyInfo()) -cne $public){throw 'Wrong publisher key'}
+        $data=[IO.File]::ReadAllBytes("$setup.sha256")
+        $sig=$signer.SignData($data,[Security.Cryptography.HashAlgorithmName]::SHA256,[Security.Cryptography.DSASignatureFormat]::IeeeP1363FixedFieldConcatenation)
+        [IO.File]::WriteAllBytes("$setup.sig",$sig)
+        & "$testbin/Checks.exe" verify-update $setup $version
+        if($LASTEXITCODE -ne 0){throw 'Installer signature check failed'}
+    }finally{$signer.Dispose();$key.Dispose()}
+}elseif($Installer){
+    Write-Warning 'Manual installation only. Do not publish as an automatic update without a signature.'
 }

@@ -1,6 +1,6 @@
 # Sổ tay vận hành MTL Invoice Collector
 
-**Collector C5 · 5.6.0 · Windows x64 · Viettel API r5.4.1**
+**Collector C5 · 5.6.1 · Windows x64 · Viettel API r5.4.1**
 
 Trước mỗi lượt, kiểm tra tên công ty và mã số thuế (MST) trên thanh trên cùng. Nếu công ty có nhiều chi nhánh, đối chiếu cả ba số sau dấu gạch ngang.
 
@@ -21,12 +21,22 @@ Nếu đã có dữ liệu, chờ các lượt quét và tải kết thúc. Đó
 
 | Gói nhận được | Cách mở |
 | --- | --- |
-| **MTL.Invoice.Collector-5.6.0-win-x64-Setup.exe** | Chạy bộ cài bằng tài khoản Windows sẽ làm việc. Giữ thư mục chương trình mặc định. Sau khi cài, mở **MTL Invoice Collector** trong menu Start. |
+| **MTL.Invoice.Collector-5.6.1-win-x64-Setup.exe** | Chạy bộ cài bằng tài khoản Windows sẽ làm việc. Giữ thư mục chương trình mặc định. Sau khi cài, mở **MTL Invoice Collector** trong menu Start. |
 | **MTL.Invoice.Collector-win-x64.zip** | Giải nén toàn bộ vào thư mục mới. Chạy `MTL-Collector\MTL.Invoice.Collector.exe`. Giữ nguyên DLL, thư mục `.playwright` và các tệp đi kèm. |
 
 Chọn một trong hai gói. Cả hai đã có .NET. Có thể đối chiếu mã SHA-256 trong PowerShell bằng `Get-FileHash .\MTL.Invoice.Collector-win-x64.zip -Algorithm SHA256`. Thay tên tệp nếu kiểm tra bộ cài và so toàn bộ mã với tệp `.sha256` tương ứng.
 
-Kiểm tra tiêu đề **5.6.0**. Mở **Hướng dẫn → Mở hướng dẫn vận hành** để xem sổ tay ngoại tuyến. Dùng **Ctrl + F** để tìm tên nút. IMAP, API và thao tác mở cổng tra cứu cần Internet. Đọc thư đã đồng bộ trong Thunderbird và mở XML trên máy có thể thực hiện ngoại tuyến.
+Kiểm tra tiêu đề **5.6.1**. Mở **Hướng dẫn → Mở hướng dẫn vận hành** để xem sổ tay ngoại tuyến. Dùng **Ctrl + F** để tìm tên nút. IMAP, API và thao tác mở cổng tra cứu cần Internet. Đọc thư đã đồng bộ trong Thunderbird và mở XML trên máy có thể thực hiện ngoại tuyến.
+
+### Tự động cập nhật từ GitHub
+
+Từ 5.6.1, **bản cài Setup** bật tự động cập nhật theo tài khoản Windows. Người dùng 5.6.0 hoặc cũ hơn cần cài Setup mới một lần. Nếu dùng bản ZIP, bấm **… → Cập nhật phần mềm** để kiểm tra thủ công và mở trang phát hành.
+
+- Mỗi lần mở và sau mỗi 6 giờ đang chạy, Collector kiểm tra các bản ổn định của dự án trên GitHub. Việc kiểm tra không gửi hồ sơ công ty, thư, hóa đơn hay mật khẩu.
+- Khi có phiên bản cao hơn, Collector tải bộ cài trong nền, kiểm tra chữ ký của nhà phát hành và đối chiếu SHA-256. Bạn có thể tiếp tục làm việc. Nếu mạng lỗi, tệp bị thay đổi hoặc chưa có chữ ký hợp lệ, chương trình giữ phiên bản cũ.
+- Khi thấy nút **Cập nhật** ở thanh trên cùng, hãy lưu công việc và đợi lượt quét hoặc tải kết thúc. Đóng các cửa sổ Collector để cài hoặc chọn **Đóng và cài**. Mở lại từ menu Start sau khi hoàn tất. Không cần khởi động lại Windows.
+- Trong **… → Cập nhật phần mềm**, bạn có thể tắt tự động, kiểm tra ngay hoặc thử lại lần cài trước. Tắt tự động ngăn cài khi thoát. Nếu tự động đang tắt, sau khi tải thủ công hãy chủ động chọn **Đóng và cài**.
+- Nếu vẫn thấy phiên bản cũ, kiểm tra mạng, dung lượng, quyền ghi và các cửa sổ Collector khác. Có thể cài lại bằng Setup từ [GitHub Releases](https://github.com/quangthai87vn/MTL-Invoice/releases). Tệp `.sig` là chữ ký dành cho Collector, không cần tự chạy.
 
 ### Khi đã có hồ sơ Collector C5
 

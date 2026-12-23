@@ -41,6 +41,8 @@ partial class Program
         throw new Exception("FAIL "+label);
     }
     static async Task Main(string[] args){
+        if(args is ["verify-update",var installer,var version]){await VerifyUpdatePackage(installer,version);return;}
+        if(args is ["updates"]){await CheckUpdates();return;}
         if(args is ["imap"]){await CheckImap();return;}
         if(args is ["incoming"]){await CheckIncoming();return;}
         if(args is ["sales",var destination]){SalesChecks(destination);return;}

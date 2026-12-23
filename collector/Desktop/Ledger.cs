@@ -52,7 +52,7 @@ public partial class MainWindow
         (WebTab.Content.ToString()!,()=>SwitchMode(WebTab,e)),("Thứ tự gốc",()=>ResetSort(sender,e)),("Đặt lại 20 dòng",()=>DefaultSize(sender,e)));
     void MoreClick(object sender,RoutedEventArgs e){
         if(IsIncoming){
-            Menu(sender,("Cấu hình email",()=>ConfigureMail()),("Nhập từ MTL Invoice 1.5",()=>ImportLegacy()),("Kiểm tra kho mua vào",()=>ReloadMail()),("Web và tệp",()=>OpenLegacy(sender,e)),("Hướng dẫn",()=>HelpClick(sender,e)));
+            Menu(sender,("Cấu hình email",()=>ConfigureMail()),("Nhập từ MTL Invoice 1.5",()=>ImportLegacy()),("Kiểm tra kho mua vào",()=>ReloadMail()),("Web và tệp",()=>OpenLegacy(sender,e)),("Cập nhật phần mềm",ShowUpdates),("Hướng dẫn",()=>HelpClick(sender,e)));
             return;
         }
         Menu(sender,
@@ -64,7 +64,7 @@ public partial class MainWindow
         (SyncTax.Visibility==Visibility.Visible?"Đồng bộ trạng thái Viettel":"",()=>SyncTaxClick(sender,e)),
         (ContinueButton.Visibility==Visibility.Visible?"Tiếp tục":"",()=>Resume(sender,e)),
         ("Xuất CSV",()=>CsvMenu(sender,e)),("Web và tệp",()=>OpenLegacy(sender,e)),
-        ("Đóng phiên Web",()=>CloseBrowser(sender,e)),("Hướng dẫn",()=>HelpClick(sender,e)));}
+        ("Đóng phiên Web",()=>CloseBrowser(sender,e)),("Cập nhật phần mềm",ShowUpdates),("Hướng dẫn",()=>HelpClick(sender,e)));}
     void OpenCopies(object sender,RoutedEventArgs e)=>Safe(()=>{
         if(IsIncoming){
             if(incoming==null)throw new Stop("Chọn công ty trước.");

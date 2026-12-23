@@ -1,5 +1,5 @@
 <Window x:Class="Collector.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
- Title="MTL Invoice Collector C5 · 5.6.0 · Viettel API r5.4.1 · Hai chiều hóa đơn" Width="1540" Height="1000" MinWidth="790" MinHeight="430" PreviewKeyDown="Keys"
+ Title="MTL Invoice Collector C5 · 5.6.1 · Viettel API r5.4.1 · Hai chiều hóa đơn" Width="1540" Height="1000" MinWidth="790" MinHeight="430" PreviewKeyDown="Keys"
  WindowStartupLocation="CenterScreen" FontFamily="Segoe UI" FontSize="14" Language="vi-VN" Foreground="{StaticResource Ink}"
  Background="#F5F7FA" UseLayoutRounding="True" TextOptions.TextFormattingMode="Display" Closing="OnClosing">
 <Window.Resources>
@@ -104,6 +104,7 @@
 <Grid Grid.Column="1"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
 <Border Name="TopBar" Background="White" BorderThickness="0,0,0,1" BorderBrush="{StaticResource Line}" Height="65" Padding="24,0">
  <DockPanel IsEnabled="{Binding Idle}">
+  <Button Name="UpdateBadge" DockPanel.Dock="Right" Style="{StaticResource Quiet}" Visibility="Collapsed" Foreground="#086948" FontWeight="SemiBold" Click="UpdateClick" IsEnabled="{Binding Idle}" ToolTip="Xem bản cập nhật"/>
   <Button DockPanel.Dock="Right" Style="{StaticResource Quiet}" Click="MoreClick" ToolTip="Công cụ kho" AutomationProperties.Name="Công cụ kho"><Viewbox Width="18" Height="18" ><Canvas Width="24" Height="24"><Path Data="{StaticResource ico.dots}" Stroke="{Binding Foreground,RelativeSource={RelativeSource AncestorType=Control}}" StrokeThickness="3" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/></Canvas></Viewbox></Button>
   <Button Style="{StaticResource Quiet}" Click="OpenCopies" AutomationProperties.Name="Mở thư mục" ToolTip="Mở thư mục" Name="ViewXml" MinWidth="68" DockPanel.Dock="Right" VerticalAlignment="Center"><StackPanel Orientation="Horizontal"><Viewbox Width="17" Height="17" ><Canvas Width="24" Height="24"><Path Data="{StaticResource ico.folder}" Stroke="{Binding Foreground,RelativeSource={RelativeSource AncestorType=Control}}" StrokeThickness="1.65" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/></Canvas></Viewbox><TextBlock Name="FolderCaption" Margin="8,0,0,0">Mở thư mục</TextBlock></StackPanel></Button>
   <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Name="Service"><TextBlock Name="MailStatus" FontSize="12.5" Margin="0,0,17,0" VerticalAlignment="Center"/><Ellipse Width="8" Height="8" Fill="#0AB383" Name="Dot" Margin="0,0,10,0"/><TextBlock Name="ServiceLabel" FontSize="13.5"/><Border Width="1" Height="24" Background="{StaticResource Line}" Margin="22,0,12,0"/></StackPanel>
