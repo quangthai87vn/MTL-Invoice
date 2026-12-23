@@ -35,6 +35,7 @@ Source: "{#Payload}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs cr
 Root: HKCU; Subkey: "Software\MTL Technology\Invoice Collector"; ValueType: string; ValueName: "InstallLocation"; ValueData: "{app}"; Flags: uninsdeletevalue uninsdeletekeyifempty; Check: not ExtractOnly
 
 [Icons]
+Name: "{userdesktop}\MTL Invoice Collector"; Filename: "{app}\MTL.Invoice.Collector.exe"; WorkingDir: "{app}"; Check: not ExtractOnly
 Name: "{group}\MTL Invoice Collector"; Filename: "{app}\MTL.Invoice.Collector.exe"; WorkingDir: "{app}"; Check: not ExtractOnly
 Name: "{group}\MTL Invoice Collector - Huong dan"; Filename: "{app}\VAN-HANH.html"; Check: not ExtractOnly
 

@@ -1,4 +1,4 @@
-# MTL Invoice Collector C5 · 5.6.1
+# MTL Invoice Collector C5 · 5.6.2
 
 **Windows x64 · Hóa đơn đầu vào và đầu ra · Viettel API r5.4.1**
 
@@ -23,7 +23,7 @@ pwsh -NoProfile -File .\collector\build.ps1 -Installer
 
 Nếu chỉ cần ZIP, bỏ `-Installer`. Mỗi lượt tạo một thư mục mới bên dưới `collector/dist/`. Thư mục này có các tệp dành cho người dùng và các kết quả kiểm thử riêng.
 
-- `MTL.Invoice.Collector-5.6.1-win-x64-Setup.exe` cài theo người dùng, tạo lối tắt trong menu Start.
+- `MTL.Invoice.Collector-5.6.2-win-x64-Setup.exe` tạo lối tắt **MTL Invoice Collector** trên Desktop và trong menu Start của người dùng Windows hiện tại khi cài mới hoặc nâng cấp.
 - `MTL.Invoice.Collector-win-x64.zip` chạy sau khi giải nén đầy đủ. Giữ thư mục `.playwright`, các DLL và tài liệu bên cạnh `MTL.Invoice.Collector.exe`.
 - Mỗi gói có tệp `.sha256`. Chỉ bàn giao gói cần dùng và mã băm tương ứng. Các kho mẫu, tệp thử, báo cáo kỹ thuật và ảnh màn hình nằm ngoài gói.
 

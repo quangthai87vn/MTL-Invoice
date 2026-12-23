@@ -14,9 +14,9 @@ Ba ứng dụng lưu dữ liệu riêng. Collector có thể nhập bản sao XM
 
 ## Windows · MTL Invoice Collector C5
 
-**5.6.1 · Windows x64 · Viettel API r5.4.1** · [Mã nguồn và cách đóng gói](collector/) · [Sổ tay kế toán](collector/VAN-HANH.md)
+**5.6.2 · Windows x64 · Viettel API r5.4.1** · [Mã nguồn và cách đóng gói](collector/) · [Sổ tay kế toán](collector/VAN-HANH.md)
 
-Chạy `MTL.Invoice.Collector-5.6.1-win-x64-Setup.exe` để cài cho người dùng Windows hiện tại. Nếu dùng ZIP, giải nén toàn bộ và mở `MTL-Collector\MTL.Invoice.Collector.exe`. Có thể đọc sổ tay ngoại tuyến ngay trong **Hướng dẫn → Mở hướng dẫn vận hành**.
+Chạy `MTL.Invoice.Collector-5.6.2-win-x64-Setup.exe` để cài cho người dùng Windows hiện tại. Sau khi cài hoặc nâng cấp, mở **MTL Invoice Collector** từ Desktop hoặc menu Start. Nếu dùng ZIP, giải nén toàn bộ và mở `MTL-Collector\MTL.Invoice.Collector.exe`. Có thể đọc sổ tay ngoại tuyến ngay trong **Hướng dẫn → Mở hướng dẫn vận hành**.
 
 Bản Setup từ 5.6.1 tự tải bản ổn định đã ký trên GitHub và cài khi đóng ứng dụng. Vào **… → Cập nhật phần mềm** để kiểm tra hoặc đổi tùy chọn. Cần cài Setup một lần khi nâng từ 5.6.0 trở về trước. Bản ZIP kiểm tra thủ công.
 
